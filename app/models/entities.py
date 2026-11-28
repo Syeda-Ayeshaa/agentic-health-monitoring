@@ -110,3 +110,53 @@ class Observation(Base):
     metadata_json: Mapped[dict] = mapped_column(
         "metadata", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
+
+
+class CarePlan(Base):
+    __tablename__ = "care_plans"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("episodes.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class CarePlanVersion(Base):
+    __tablename__ = "care_plan_versions"
+    __table_args__ = (
+        UniqueConstraint("care_plan_id", "version_number", name="uq_care_plan_version_number"),
+        CheckConstraint("version_number > 0", name="ck_care_plan_version_positive"),
+        CheckConstraint(
+            "status IN ('draft', 'approved', 'superseded')", name="ck_care_plan_version_status"
+        ),
+        CheckConstraint(
+            "effective_until IS NULL OR effective_at IS NULL OR effective_until >= effective_at",
+            name="ck_care_plan_version_effective_range",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    care_plan_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("care_plans.id", ondelete="RESTRICT"), nullable=False
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="draft")
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    content: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="clinician_entry"
+    )
+    author_ref: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    approved_by: Mapped[str | None] = mapped_column(String(128))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    effective_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    effective_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

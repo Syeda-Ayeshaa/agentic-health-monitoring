@@ -1,11 +1,11 @@
 # Development plan: patient digital twin and agentic follow-up
 
-Plan v1 — 2026-11-28 (Asia/Calcutta). Phases 0–1 are verified; Phases 2–13 remain planned and unimplemented.
+Plan v2 — 2026-11-28 (Asia/Calcutta). Phases 0–3 are verified; Phases 4–14 remain planned and unimplemented.
 
 Requirements: [project_idea.md](project_idea.md). Evidence and sources: [research_notes.md](research_notes.md).
 Progress and resumption instructions: [memory.md](memory.md).
 
-Provider update (2026-11-28): the user selected NVIDIA's hosted `mistralai/mistral-large-4-1t-a52b` through LangChain `ChatNVIDIA`, retaining `OPENAI_API_KEY` as the local credential variable. The shared client and LangChain agent factory are now implemented and live text/tool checks passed; business phases below remain unstarted. See [migration evidence](phase_reports/nvidia-client-migration.md). Image extraction and clinical workflows are not validated by the connection check.
+Provider update (2026-11-28): the user selected NVIDIA's hosted `mistralai/mistral-large-4-1t-a52b` through LangChain `ChatNVIDIA`, retaining `OPENAI_API_KEY` as the local credential variable. The shared client and LangChain agent factory are implemented and live text/tool checks passed; this did not validate image extraction. See [migration evidence](phase_reports/nvidia-client-migration.md).
 
 The first deliverable is a backend demonstration using fictional patient episodes and research-data forecasting. The existing telehealth app is described in the idea, but its source and integration contracts have not been supplied. Real connectors therefore require contract discovery; a simulator can demonstrate behavior but cannot prove that a real integration works.
 
@@ -22,9 +22,9 @@ Every phase follows this sequence:
 
 At each checkpoint, show the user what was implemented and how to repeat the live API test before continuing. Fix failing gates within the current phase. A missing service, provider credential, dataset, or connector is recorded as a blocker, never a fabricated pass. Optional experiments do not block unrelated work within the current phase, but cannot be represented as completed requirements.
 
-No new application code is being written now. The sequence below is the proposed implementation order. All paths shown for future endpoints are contracts to refine, not existing routes. All business endpoints have prefix `/api/v1`.
+The sequence below is the current implementation order. All paths shown for future endpoints are contracts to refine, not existing routes. All business endpoints have prefix `/api/v1`.
 
-**User-directed sequencing update (2026-11-28):** the user selected observation ingestion as the next implementation after Phase 1, following the assistant's Phase 2 proposal. Therefore an observation-ingestion foundation is tracked as Phase 2 in the memory ledger and report, pulled forward from the original Phase 4. The Phase 2 care-plan workflow below remains unimplemented and must be rescheduled before prescription extraction can activate care plans. This change does not claim that the full Phase 4 timeline, normalization, correction, coverage, or patient-report scope is complete.
+**User-directed sequencing update (2026-11-28):** Phase 2 delivered the first observation-ingestion foundation early. After reviewing the complete product flow, the user set Phase 3 to clinician-entered care-plan versioning, Phase 4 to prescription extraction into an unapproved draft, and Phase 5 to the full observation/timeline scope. Phases 0–3 are now implemented and verified. The remaining phase numbers below follow that journey; the complete observation/timeline work still extends beyond Phase 2.
 
 ## Architecture to implement
 
@@ -80,27 +80,27 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** reproducible schema, successful live persistence across restart, audit events for writes, and all focused plus regression checks pass. Authentication and consent requirements must be decided before any real patient data or external clinical integration is introduced.
 
-## Phase 2 — Clinician-entered care plans and versioning
+## Phase 3 — Clinician-entered care plans and versioning — VERIFIED
 
-**Implement:** structured medication orders, monitoring goals, reminders, explicit review windows, lab prerequisites, and care-plan draft/approval/supersession. Begin with direct clinician entry to validate the authoritative workflow before introducing extraction. Record source, approver, effective time, and previous version. Separate documented treatment-end observation from stopping essential ongoing therapy.
+**Implemented:** structured medication instructions, monitoring goals, reminder instructions, review windows, prerequisites, unresolved fields, and versioned care-plan draft/approval/supersession. Direct clinician entry established the lifecycle that Phase 4 prescription extraction will reuse. Each version records source, author reference, approver reference, approval/effective times, and prior effective interval. Approval identity is only a supplied demo reference; authentication and consent remain out of scope by user direction.
 
-**Planned APIs:** `POST /episodes/{id}/care-plans`; `GET /care-plans/{id}`; `POST /care-plans/{id}/approve`; `POST /care-plans/{id}/supersede`; `GET /episodes/{id}/care-plans`.
+**Implemented APIs:** `POST /api/v1/episodes/{episode_id}/care-plans`; `GET /api/v1/care-plans/{care_plan_id}`; `PATCH /api/v1/care-plans/{care_plan_id}` (latest draft only); `POST /api/v1/care-plans/{care_plan_id}/versions`; `POST /api/v1/care-plans/{care_plan_id}/approve`; `GET /api/v1/episodes/{episode_id}/care-plans`; `GET /api/v1/episodes/{episode_id}/care-plans/active`.
 
-**Actual gate:** create and approve v1; prove a patient cannot approve; create v2 without activating it; approve v2 and verify history plus future effective instructions. Test conflicting simultaneous approvals, unknown medication fields, ambiguous schedules, overlapping effective periods, and stale version conflicts. An unapproved revision must not alter the active plan.
+**Actual gate:** passed live PostgreSQL-backed HTTP tests for draft create/read/edit/list, inactive-before-approval, v1 activation, v2 draft and approval, preserved superseded history, active-plan lookup, stale/parallel conflicts, invalid timestamp and missing resources. Persistence and five audit rows were confirmed after restarting Uvicorn. Fifteen tests, Ruff, format, `pip check`, and Alembic checks passed. Details: [Phase 3 report](phase_reports/phase-03.md).
 
-**Exit:** versioned plans and prerequisites work through HTTP and real database reads. Any unschedulable instruction remains unresolved rather than guessed.
+**Exit:** verified for the localhost fictional-data scope. Phase 4 OCR must create an unapproved draft through this lifecycle and cannot activate it.
 
-## Phase 3 — Prescription image/PDF extraction and review
+## Phase 4 — Prescription image/PDF extraction and review
 
-**Implement:** controlled upload limits, media sniffing, file integrity checks, safe storage, document metadata, extraction job status, and a hosted multimodal adapter. Start with a persisted extraction-job table/runner; generalize it into the shared worker in Phase 6. Use Pydantic output, nullable uncertain fields, page/text anchors, and clinician corrections. If the provider cannot localize fields, retain page and source excerpt plus explicit localization limits; never fabricate bounding boxes. Hash and version document, prompt, provider/model, and extraction output.
+**Implement:** controlled upload limits, media sniffing, file integrity checks, safe storage, document metadata, extraction job status, and a hosted multimodal adapter. Start with a persisted extraction-job table/runner; generalize it into the shared worker in Phase 7. Use Pydantic output, nullable uncertain fields, page/text anchors, and clinician corrections. If the provider cannot localize fields, retain page and source excerpt plus explicit localization limits; never fabricate bounding boxes. Hash and version document, prompt, provider/model, and extraction output.
 
-**Planned APIs:** `POST /prescription-documents`; `POST /prescription-documents/{id}/extractions` returning a job reference; `GET /extractions/{id}`; `PATCH /extractions/{id}/draft`; `POST /extractions/{id}/care-plan`. Approval reuses Phase 2.
+**Planned APIs:** `POST /prescription-documents`; `POST /prescription-documents/{id}/extractions` returning a job reference; `GET /extractions/{id}`; `PATCH /extractions/{id}/draft`; `POST /extractions/{id}/care-plan`. Approval reuses Phase 3.
 
 **Actual gate:** upload fictional clear, blurred, conflicting, incomplete, multipage, unsupported, and instruction-injection documents. Verify source traceability, null unresolved fields, bounded retries, corrupted file rejection, authorization, and no automatic plan activation. Compare extracted fields against a human-labeled fixture set, reporting per-field exact match and ungrounded populated fields. Run at least one real provider sandbox call with fictional material; mocks alone leave the provider gate unverified.
 
 **Exit:** extraction and human review work through HTTP; no unsupported populated critical field in the acceptance fixtures. Schema conformance alone is not correctness: see [structured output](https://docs.langchain.com/oss/python/langchain/structured-output).
 
-## Phase 4 — Observation ingestion and an accurate treatment timeline
+## Phase 5 — Observation ingestion and an accurate treatment timeline
 
 **Implement:** bounded batch adapters for CGM, recorded insulin, optional meals/wearables, and patient-reported start, doses, symptoms, and barriers. Normalize units while retaining original values, source IDs, source device, precision, quality flags, and arrival times. Use composite uniqueness for deduplication, controlled correction events, quarantine/rejection reasons, and an agreed atomic-versus-partial batch contract. Preserve unknown insulin/carbohydrate entries. Capture pump basal rates and integrated amounts distinctly to prevent double counting.
 
@@ -110,7 +110,7 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** repeat ingestion cannot inflate counts; no missing data silently becomes zero or confirmed adherence; the timeline reconstructs its source and arrival history.
 
-## Phase 5 — Neo4j episode twin and deterministic monitoring
+## Phase 6 — Neo4j episode twin and deterministic monitoring
 
 **Implement:** outbox projection into patient/episode/plan-version/evidence/case/action/prerequisite relationships. Use ID constraints, tenant scoping, event versions, lag visibility, reconciliation, and a rebuild command. Keep bulk measurements in PostgreSQL. Add observed summaries, quality/coverage assessments, start-anchored before/during comparisons, explicit overlap warnings, and rule-based case proposals from clinician-configured policies. Preserve old assessment snapshots and their data cutoffs. Begin without quantitative ML forecasts.
 
@@ -120,7 +120,7 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** the twin is reconstructable, source-linked, and explicit about quality. Before/after summaries avoid causal claims, and lack of data can leave assessment open.
 
-## Phase 6 — Durable cases, reminders, workers, and human waits
+## Phase 7 — Durable cases, reminders, workers, and human waits
 
 **Implement:** general PostgreSQL-backed scheduler/job runner, persisted due work, leases, heartbeat/recovery, idempotency ledger, bounded retries and dead-letter states. Add PostgreSQL LangGraph checkpoints with stable case thread IDs; asyncpg for application SQL and the checkpointer's supported PostgreSQL driver/pool are separate client concerns. Implement deterministic state transitions and approved reminder templates before LLM decisions. Version case state and handle concurrent events. Send through a notification adapter with a local simulator initially.
 
@@ -130,17 +130,17 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** waits survive process death, due work resumes, and no duplicate external action occurs in the retry fixtures. A provider with no idempotency/status lookup leaves an unknown outcome for reconciliation, not blind retry. This design follows [LangGraph fault-tolerance guidance](https://docs.langchain.com/oss/python/langgraph/fault-tolerance).
 
-## Phase 7 — Evidence Investigator and Patient Follow-up Agent
+## Phase 8 — Evidence Investigator and Patient Follow-up Agent
 
 **Implement:** the first two LLM-assisted roles on the durable case. Investigator retrieves authorized source-linked evidence and proposes one useful missing fact. Follow-up selects an approved question, records original replies, and produces typed interpretations with uncertainty. Reuse deterministic action guards, turn limits, retry/cost budgets, template policies, and human review. Store prompt/model versions, evidence IDs, reasons, and execution metadata in an access-controlled decision record; operational logs exclude patient text. Do not store hidden model reasoning.
 
-**Planned APIs:** `POST /cases/{id}/investigations`; `GET /cases/{id}/evidence`; `GET /cases/{id}/questions`; reply and clinician-decision APIs from Phase 6; `GET /cases/{id}/review-summary`.
+**Planned APIs:** `POST /cases/{id}/investigations`; `GET /cases/{id}/evidence`; `GET /cases/{id}/questions`; reply and clinician-decision APIs from Phase 7; `GET /cases/{id}/review-summary`.
 
 **Actual gate:** run Meera's missing-start/pharmacy-delay/symptom example through real HTTP and persisted workers. Use a labeled scenario set for missing facts, conflicting replies, injection, unrelated instructions, malformed outputs, unavailable model, repeated unanswered questions, and a newly superseded plan. Repeat stochastic evaluations; record unsupported assertion rate, evidence-reference correctness, valid next-action rate, and forbidden-action attempts. Run real provider tests with fictional content in addition to deterministic adapter tests.
 
 **Exit:** clinician summary distinguishes observations, patient words, and interpretations; unsupported claims cannot activate actions; urgent-symptom handling follows the configured clinician policy. No medical thresholds are invented by the agents.
 
-## Phase 8 — Care coordination and appointment recovery
+## Phase 9 — Care coordination and appointment recovery
 
 **Implement:** the third role uses approved actions, prerequisite status, patient availability/timezone, and appointment adapter results. Add offer expiry, slot holds where supported, acceptance versioning, cancellation and reschedule policy, and reconciliation. Use transactional local reservations plus provider idempotency/status checks; handle races with the external booking system. Track offer, booked, attended, and reviewed independently. Lab delay blocks booking only when the approved plan makes it a prerequisite.
 
@@ -150,7 +150,7 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** no double booking in acceptance fixtures, no premature cancellation, explicit blocked/unknown states, and completed follow-through evidence. If the provider lacks atomic reschedule/holds, document and test the compensation policy; the LLM cannot choose it ad hoc.
 
-## Phase 9 — Reproducible research pipeline and baseline forecasts
+## Phase 10 — Reproducible research pipeline and baseline forecasts
 
 **Implement:** authorized release manifests and checksums, immutable raw data outside Git, schema/unit audit, feature pipeline, patient/study partitions, window eligibility, and small reproducible training/evaluation commands. Add optional research dependencies (`numpy`, `pandas`/`pyarrow`, `scikit-learn`) at this phase, not during planning. Implement latest-value and recent-trend glucose baselines plus last-valid-week TIR baseline. Add a restricted forecast request/retrieval API; clients cannot select arbitrary filesystem model paths.
 
@@ -164,7 +164,7 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** defensible sample sizes, coverage/exclusion reports, split manifests, baseline results, and numerical model-promotion thresholds frozen before final test evaluation. Without enough eligible weeks, weekly training stays blocked rather than inventing targets.
 
-## Phase 10 — Train, evaluate, and serve the TCN
+## Phase 11 — Train, evaluate, and serve the TCN
 
 **Implement:** optional PyTorch dependency, causal dilated temporal model with an adequate receptive field, masked/missingness-aware inputs, and separate 30/60-minute outputs. Use frozen preprocessing, training-only scaling, validation-based early stopping, seeds, artifact hashes, and a model card. Start with a small CPU prototype; choose accelerators only after profiling. Add calibrated intervals only if supported by a held-out calibration protocol; otherwise return no invented confidence percentage.
 
@@ -172,7 +172,7 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** the pre-registered research gate passes against identical-window baselines, offline/API outputs agree within declared numeric tolerance, and p95 latency fits a recorded environment/load budget. If performance fails, keep the model unpromoted and return to experiments within this phase. No silent promotion to preserve the schedule. [TCN research](https://arxiv.org/abs/1803.01271) motivates the architecture, not assumed success.
 
-## Phase 11 — Train, evaluate, and serve weekly CatBoost
+## Phase 12 — Train, evaluate, and serve weekly CatBoost
 
 **Implement:** past-week summaries, feature coverage, available demographics, and stable categorical delivery/device fields. Preserve an explicit unknown category and avoid treating unavailable characteristics as verified facts. Train regression for next-week observed TIR with a clear 0–1 internal and 0–100 display contract. Decide bounded-output transformation or clipping on validation data and document it. Save feature order, transforms, range version, target definition, split manifest, and model card.
 
@@ -180,9 +180,9 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** the frozen weekly research gate passes, outputs are bounded and distinguish observed from predicted TIR, and inference latency is measured. If only one cohort/device setting is supported, state that limit. [CatBoost documentation](https://catboost.ai/docs/en/concepts/faq) informs consistent categorical preprocessing.
 
-## Phase 12 — Integrated episode acceptance and operational readiness
+## Phase 13 — Integrated episode acceptance and operational readiness
 
-**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model registry/promotion and rollback controls, observed forecast outcomes once horizons mature, drift/coverage reporting, policy-based review routing, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 13.
+**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model registry/promotion and rollback controls, observed forecast outcomes once horizons mature, drift/coverage reporting, policy-based review routing, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 14.
 
 **Planned APIs:** extend `GET /episodes/{id}/twin` and review summaries with forecast source/version/status; authorized model-registry and operations endpoints only. Do not expose research training to patient-facing callers.
 
@@ -192,11 +192,11 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** complete HTTP/database/worker evidence, regression tests green, model results separated from workflow correctness, and clinician usefulness evaluation explicitly pending unless actually performed. No supervised clinical pilot is inferred from a software demonstration.
 
-## Phase 13 — Docker packaging and clean-machine verification
+## Phase 14 — Docker packaging and clean-machine verification
 
 **Implement last:** pinned, non-root API/worker images; Compose profiles for PostgreSQL, Neo4j, API, worker/scheduler, Prometheus, Grafana, Loki, and Alloy; migrations as a controlled one-shot step; named volumes, private service networks, health checks, restart behavior, secrets injection, backup/restore and startup/shutdown instructions. Optional CPU inference/training profiles keep heavy research dependencies separate. Add an artifact store service only if the chosen adapter needs one. Use compatible explicitly selected service versions, not floating `latest` tags.
 
-**Actual gate:** build from a clean checkout, start via documented commands, migrate once, execute Phase 12 through exposed HTTP endpoints, verify dashboards/logs, restart containers and inspect persistent state. Test secrets exclusion, database ports not publicly exposed by default, graceful drain, backup/restore, projection rebuild, and an application/model rollback. Run the final regression suite against the containerized stack.
+**Actual gate:** build from a clean checkout, start via documented commands, migrate once, execute Phase 13 through exposed HTTP endpoints, verify dashboards/logs, restart containers and inspect persistent state. Test secrets exclusion, database ports not publicly exposed by default, graceful drain, backup/restore, projection rebuild, and an application/model rollback. Run the final regression suite against the containerized stack.
 
 **Exit:** another developer can reproduce the demonstration without hidden native dependencies. Distinguish local Compose readiness from production hosting, compliance, and clinical release.
 
@@ -226,12 +226,12 @@ Use a separate terminal for `curl.exe -i http://127.0.0.1:8000/api/v1/health` an
 | Decision | Needed before |
 |---|---|
 | Identity issuer, tenant model, clinician assignment and telehealth identifiers | Phase 1 |
-| Clinician approval/version rules, clinical review policy and exact medication schedule semantics | Phases 2 and 5 |
-| Multimodal provider, file support, evidence anchoring and permitted data handling | Phase 3 |
-| CGM/device ingestion contract, units, timestamp quality and source completeness semantics | Phase 4 |
-| Notification consent, quiet hours, expected reply deadlines and escalation ownership | Phase 6 |
-| Appointment/lab API contracts, sandbox access, idempotency and reschedule guarantees | Phase 8 |
+| Clinician approval/version rules, clinical review policy and exact medication schedule semantics | Phases 3 and 5 |
+| Multimodal provider, file support, evidence anchoring and permitted data handling | Phase 4 |
+| CGM/device ingestion contract, units, timestamp quality and source completeness semantics | Phase 5 |
+| Notification consent, quiet hours, expected reply deadlines and escalation ownership | Phase 7 |
+| Appointment/lab API contracts, sandbox access, idempotency and reschedule guarantees | Phase 9 |
 | Dataset access, release manifest, eligible windows, coverage rules, compute and promotion criteria | Phases 0 feasibility and 9–11 execution |
 | Intended deployment jurisdiction, retention, hosting controls and any clinical evaluation protocol | Before real patient data or clinical release |
 
-No calendar estimates are committed yet: integration access, eligible research data, and measured model performance determine the critical path. The first runnable care-workflow milestone is Phase 8; the full research-forecast demonstration is Phase 12; reproducible Docker delivery is Phase 13.
+No calendar estimates are committed yet: integration access, eligible research data, and measured model performance determine the critical path. The first runnable care-workflow milestone is Phase 9; the full research-forecast demonstration is Phase 13; reproducible Docker delivery is Phase 14.
