@@ -1,7 +1,7 @@
 # Project memory
 
 Last updated: 2026-11-28 (Asia/Calcutta).
-Current activity: Phase 1 patient/episode database and APIs implemented and verified; Phase 2 is next.
+Current activity: Phase 2 observation-ingestion foundation implemented and verified; original Phase 2 care-plan workflow remains unimplemented and should be rescheduled before prescription extraction.
 
 ## Read this first on every resumed task
 
@@ -22,7 +22,7 @@ Memory reduces context loss; it is not a guarantee against mistakes. Re-verify u
 - Docker packaging is the final implementation phase.
 - Test the actual implemented code and APIs after every phase; pass its gates before moving to the next phase.
 - Maintain this file with the plan, implemented steps, and a current-state snapshot.
-- Phases 0 and 1 were explicitly authorized and are complete. Continue one phase at a time and stop before Phase 2 until the user requests it.
+- Phases 0 and 1 were explicitly authorized and are complete. The user subsequently requested Phase 2 implementation, clarified event-ID-based observation deduplication, and authorized live endpoint testing.
 - Latest request: use LangChain `ChatNVIDIA` with `mistralai/mistral-large-4-1t-a52b`, reuse the NVIDIA key stored under `OPENAI_API_KEY`, test the live connection, and use LangChain agents throughout the project.
 - The user requested stopping our server and will start Uvicorn themselves. Do not restart it merely to deliver this plan.
 - Latest Phase 1 scope correction: do not add authentication, users, tenants, clinician assignments, or a consent API/table. Keep this implementation local-only with fictional data. Implement patient/episode APIs and basic audit events; authentication/consent requirements must be settled before real patient data or external clinical integrations.
@@ -42,11 +42,11 @@ Repository baseline commit inspected: `25489c8` (`base structure`). This identif
 |---|---|
 | Environment | Windows/PowerShell; repository `.venv` exists; dependency definitions in `pyproject.toml`; installed version snapshot in `requirements.lock.txt`. |
 | Application | `app/main.py` app factory; `app/settings.py`; no root `main.py`. |
-| Routes present | `/docs`, `/redoc`, `/openapi.json`, health/readiness/metrics plus patient and episode create/read/list routes under `/api/v1`. See [Phase 1 report](phase_reports/phase-01.md). |
+| Routes present | `/docs`, `/redoc`, `/openapi.json`, health/readiness/metrics, patient/episode routes, and episode observation batch-ingest/list routes under `/api/v1`. See [Phase 2 report](phase_reports/phase-02.md). |
 | Clients present | Shared HTTP, optional PostgreSQL engine/sessions, optional Redis asyncio client, optional Neo4j driver, optional ChatNVIDIA. Clients are reused per lifespan. |
 | Errors/logs | JSON stdout, UUID request IDs, generic unexpected error messages, validation errors without submitted values, matched-route request metrics. |
 | Agent/ML implementation | Shared LangChain `create_project_agent` factory and prompt scaffold. Synthetic live tool-agent loop verified. Clinical roles, durable case graphs, training pipelines and quantitative inference remain unimplemented. |
-| Persistence features | Alembic revision `faa8c008cbcf`; PostgreSQL `patients`, `episodes`, and `audit_events`; patient/episode APIs. No authentication/authorization or consent API/table by user direction. No outbox worker or graph projection yet. |
+| Persistence features | Alembic head `d881780fb1f5`; PostgreSQL `patients`, `episodes`, `observations`, and `audit_events`; patient/episode/observation APIs. Event ID uniqueness is patient/source scoped. No authentication/authorization or consent API/table by user direction. No outbox worker or graph projection yet. |
 | Observability services | Prometheus scrape/Grafana datasource files exist; no full running-stack verification. Loki/Alloy integration and dashboards not implemented. |
 | Phase 0 | Local Uvicorn baseline routes, correlation/error behavior, dependency-disabled readiness, contracts, fictional-only assumptions, and dataset access limitations verified. See [Phase 0 report](phase_reports/phase-00.md). |
 | Phase 1 | PostgreSQL patient/episode schema and live APIs verified at Alembic head `faa8c008cbcf`; no auth or consent by user direction. See [Phase 1 report](phase_reports/phase-01.md). |
@@ -98,7 +98,7 @@ Statuses: `NOT_STARTED`, `IN_PROGRESS`, `BLOCKED`, `VERIFIED`. A document descri
 |---|---|---|---|
 | 0 | Baseline acceptance, contracts, dataset feasibility | VERIFIED | [Phase 0 report](phase_reports/phase-00.md): live Uvicorn checks passed; 10 tests, Ruff and pip check passed. Dataset sample/dictionary access is explicitly blocked pending authorized access; this blocks forecasting phases only. |
 | 1 | PostgreSQL patients, episodes, and basic audit (revised per user; no auth/consent) | VERIFIED | [Phase 1 report](phase_reports/phase-01.md): migration applied; real HTTP create/read/list, validation/conflict paths, audit rows, and persistence after Uvicorn restart passed; 10 regression tests, Ruff, formatting, pip check, Alembic check passed. |
-| 2 | Clinician-entered versioned care plans | NOT_STARTED | None |
+| 2 | Observation-ingestion foundation (pulled forward from original Phase 4 at user's request; care plans deferred) | VERIFIED | [Phase 2 report](phase_reports/phase-02.md): migration `faa345f9acc4`; live HTTP ingest/replay/list/missing/validation/conflict paths and DB persistence passed; 12 tests, Ruff, formatting, pip check and Alembic check passed. |
 | 3 | Image/PDF extraction and human review | NOT_STARTED | None |
 | 4 | Observations and treatment timeline | NOT_STARTED | None |
 | 5 | Neo4j twin and deterministic monitoring | NOT_STARTED | None |
@@ -113,7 +113,7 @@ Statuses: `NOT_STARTED`, `IN_PROGRESS`, `BLOCKED`, `VERIFIED`. A document descri
 
 ## Open decisions / next work
 
-Phases 0 and 1 are verified. Phase 1 is intentionally unauthenticated with no consent endpoint/table per user direction and must remain localhost/fictional-data only. The dedicated `agentic_health` database exists and its schema is at revision `faa8c008cbcf`. Phase 2 is next. Dataset archive/dictionary access remains a scoped blocker for Phases 9–11. Redis containers still do not publish a host port, so live application Redis connectivity remains unavailable. Future real clinical data integrations require the user to revisit authentication and consent policy. All future agents must reuse the shared NVIDIA model through the LangChain factory. Do not select medical thresholds, fabricate credentials, accept dataset terms on someone's behalf, or claim a real connector works based on its simulator.
+Phases 0–2 as user-scoped are verified. The user selected observations as Phase 2, pulling a subset of original Phase 4 forward; the original structured care-plan workflow remains unimplemented and needs rescheduling before extraction can activate a plan. Phase 2 remains unauthenticated with no consent API/table and must remain localhost/fictional-data only. Database schema head: `d881780fb1f5`. Dataset archive/dictionary access remains a scoped blocker for Phases 9–11. Redis containers still do not publish a host port, so live application Redis connectivity remains unavailable. Future real clinical data integrations require the user to revisit authentication and consent policy. All future agents must reuse the shared NVIDIA model through the LangChain factory. Do not select medical thresholds, fabricate credentials, accept dataset terms on someone's behalf, or claim a real connector works based on its simulator.
 
 Per-phase evidence will live in `docs/phase_reports/phase-NN.md` once that phase is actually executed. Store only sanitized fixtures and reports; no patient data, raw research archives, secrets, or credentials in memory or Git.
 
@@ -125,3 +125,4 @@ Per-phase evidence will live in `docs/phase_reports/phase-NN.md` once that phase
 - 2026-11-28: Added redis-py 6.4 async dependency, shared Redis client to lifespan-managed `Clients`, FastAPI Redis dependency, and Redis readiness check. Both local Redis containers returned PONG inside Docker; neither publishes port 6379 to the host, so application-level Redis connection test is blocked. Verified PostgreSQL 19.0 with supplied credentials; only non-template DB is `postgres`, with existing `public.test`; configured `agentic_health` DB is absent. No database changes. Final verification: 9 pytest tests passed, Ruff passed, and `pip check` passed. No business phase advanced. Archive: [Redis/PostgreSQL snapshot](snapshots/memory-2026-11-28-redis-postgres.md); Docker port exposure is the remaining setup requirement.
 - 2026-11-28: Completed Phase 0 only. Defined local fictional-data assumptions, domain vocabulary, actor boundaries, error/status conventions, and adapter interfaces; reviewed current MetaboNet/Jaeb access pages and recorded unavailable sample/dictionary as a scoped forecasting blocker. Live Uvicorn checks passed for docs, OpenAPI, health/readiness, metrics, request ID behavior, and generic 404; dependencies reported disabled. Added settings-isolation regression test. Final gates: 10 pytest passed, Ruff passed, pip check passed. Phase 1 remains unimplemented. Report: [Phase 0](phase_reports/phase-00.md); archive: [Phase 0 snapshot](snapshots/memory-2026-11-28-phase-00.md).
 - 2026-11-28: Implemented Phase 1 at user's revised scope: no authentication or consent API/table; local-only patient/episode APIs and transactional write audit. Created the dedicated `agentic_health` database, applied Alembic revision `faa8c008cbcf`, verified actual HTTP create/read/list/conflict/validation behavior, directly confirmed audit rows, restarted Uvicorn and read records back. Final gates: 10 pytest passed, Ruff and formatting passed, pip check clean, Alembic current/check clean. Report: [Phase 1](phase_reports/phase-01.md); archive: [Phase 1 snapshot](snapshots/memory-2026-11-28-phase-01.md). No Phase 2 work started.
+- 2026-11-28: Per the user's follow-up, implemented observation ingestion as Phase 2 (pulled forward from the original Phase 4), with patient/source-scoped event-ID deduplication. Migrations `faa345f9acc4` and `d881780fb1f5`; real HTTP acceptance paths verified against PostgreSQL, including cross-episode replay, changed-payload conflict, unknown episode, validation failures, and chronological listing; direct DB reads confirmed rows/audit. Regression suite 12 passed; Ruff, formatting, pip check, and Alembic check passed. Uvicorn stopped after test. The original Phase 2 care-plan workflow and broader Phase 4 timeline are still open. Report: [Phase 2](phase_reports/phase-02.md); archive: [Phase 2 snapshot](snapshots/memory-2026-11-28-phase-02.md).

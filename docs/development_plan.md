@@ -24,6 +24,8 @@ At each checkpoint, show the user what was implemented and how to repeat the liv
 
 No new application code is being written now. The sequence below is the proposed implementation order. All paths shown for future endpoints are contracts to refine, not existing routes. All business endpoints have prefix `/api/v1`.
 
+**User-directed sequencing update (2026-11-28):** the user selected observation ingestion as the next implementation after Phase 1, following the assistant's Phase 2 proposal. Therefore an observation-ingestion foundation is tracked as Phase 2 in the memory ledger and report, pulled forward from the original Phase 4. The Phase 2 care-plan workflow below remains unimplemented and must be rescheduled before prescription extraction can activate care plans. This change does not claim that the full Phase 4 timeline, normalization, correction, coverage, or patient-report scope is complete.
+
 ## Architecture to implement
 
 Use a modular FastAPI application and separate worker processes from the same repository. Keep `app/main.py` and `app/settings.py` as the only application entry/configuration modules.
