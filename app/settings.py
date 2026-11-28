@@ -20,13 +20,21 @@ class Settings(BaseSettings):
     postgres_url: SecretStr = SecretStr(
         "postgresql+asyncpg://postgres:postgres@localhost:5432/agentic_health"
     )
+    redis_enabled: bool = False
+    redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
     neo4j_enabled: bool = False
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_username: str = "neo4j"
     neo4j_password: SecretStr = SecretStr("change-me")
     neo4j_database: str = "neo4j"
+    # Existing environment variable contains the NVIDIA API key.
     openai_api_key: SecretStr = SecretStr("")
-    llm_model: str = "gpt-4.1-mini"
+    llm_model: str = "mistralai/mistral-large-4-1t-a52b"
+    llm_temperature: float = Field(default=0.5, ge=0, le=2)
+    llm_top_p: float = Field(default=1, ge=0, le=1)
+    llm_max_completion_tokens: int = Field(default=4096, gt=0)
+    llm_reasoning_effort: Literal["low", "medium", "high"] = "high"
+    llm_timeout_seconds: float = Field(default=90, gt=0, le=300)
     dependency_timeout_seconds: float = Field(default=5, gt=0, le=60)
 
 

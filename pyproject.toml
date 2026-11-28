@@ -11,8 +11,9 @@ dependencies = [
   "fastapi>=0.115,<1", "uvicorn[standard]>=0.34,<1",
   "pydantic-settings>=2.7,<3", "sqlalchemy[asyncio]>=2.0,<3",
   "asyncpg>=0.30,<1", "alembic>=1.14,<2", "neo4j>=5.28,<7",
+  "redis>=5,<7",
   "httpx>=0.28,<1", "langchain>=1,<2", "langgraph>=1,<2",
-  "langchain-openai>=1,<2", "prometheus-client>=0.21,<1",
+  "langchain-nvidia-ai-endpoints>=1.5,<2", "prometheus-client>=0.21,<1",
 ]
 
 [project.optional-dependencies]

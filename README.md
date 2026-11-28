@@ -43,9 +43,25 @@ Set `POSTGRES_ENABLED=true` and/or `NEO4J_ENABLED=true` only after configuring a
 starting those databases. Enabled databases must connect successfully at startup.
 `/api/v1/health` checks the API; `/api/v1/health/ready` checks enabled databases
 with bounded timeouts. Disabled databases are explicitly reported as disabled.
-Set `OPENAI_API_KEY` and `LLM_MODEL` to enable the shared ChatOpenAI client. There
-are no agent runs or paid model calls during startup. LangChain and LangGraph are
-installed; business agents, tools and graph workflows are left for implementation.
+Set `OPENAI_API_KEY` to your **NVIDIA API key** (the existing variable name is retained).
+The shared LangChain `ChatNVIDIA` model uses NVIDIA's hosted endpoint and defaults
+to `mistralai/mistral-large-4-1t-a52b`, temperature 0.5, top-p 1, a 4096-token limit,
+zero frequency/presence penalties, and high reasoning effort. Generation options
+are defined in `app/settings.py` and `.env.example`. No model calls run at startup.
+ChatNVIDIA owns its request transports; the generic shared HTTP client is separate.
+All project agents use `app.services.agents.factory.create_project_agent`, which
+uses LangChain's `create_agent` on the shared model and accepts tools, a prompt,
+and an optional LangGraph checkpointer. Business roles and durable case workflows
+remain for their planned phases. Text and image-message inputs use ChatNVIDIA's
+standard LangChain message interface; no image files are loaded at startup.
+
+Run the explicit synthetic connection/tool-agent check (makes hosted model calls):
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.check_llm
+```
+
+It prints pass/fail metadata without keys, provider error bodies, or reasoning content.
 Alembic is installed for future schema migrations; no database tables are created.
 
 ## Logging and monitoring

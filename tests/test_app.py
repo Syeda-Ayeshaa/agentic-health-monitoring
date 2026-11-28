@@ -29,7 +29,11 @@ def test_docs_health_and_metrics():
         assert client.get("/openapi.json").json()["info"]["version"] == "0.1.0"
         assert client.get("/api/v1/health").json()["status"] == "ok"
         ready = client.get("/api/v1/health/ready").json()
-        assert ready["dependencies"] == {"postgres": "disabled", "neo4j": "disabled"}
+        assert ready["dependencies"] == {
+            "postgres": "disabled",
+            "neo4j": "disabled",
+            "redis": "disabled",
+        }
         metrics = client.get("/metrics/")
         assert metrics.status_code == 200
         assert "http_requests_total" in metrics.text

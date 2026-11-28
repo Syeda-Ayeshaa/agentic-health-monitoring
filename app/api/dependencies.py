@@ -1,6 +1,8 @@
 from collections.abc import AsyncIterator
 
 from fastapi import Depends, Request
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.container import Clients
@@ -27,7 +29,13 @@ def get_neo4j_driver(clients: Clients = Depends(get_clients)):
     return clients.neo4j
 
 
-def get_llm(clients: Clients = Depends(get_clients)):
+def get_redis_client(clients: Clients = Depends(get_clients)) -> Redis:
+    if clients.redis is None:
+        raise AppError(ErrorCode.DEPENDENCY_UNAVAILABLE, "Redis is disabled.", 503)
+    return clients.redis
+
+
+def get_llm(clients: Clients = Depends(get_clients)) -> ChatNVIDIA:
     if clients.llm is None:
         raise AppError(ErrorCode.CONFIGURATION_ERROR, "LLM provider is not configured.", 503)
     return clients.llm
