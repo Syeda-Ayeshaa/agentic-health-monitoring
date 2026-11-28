@@ -62,7 +62,12 @@ Run the explicit synthetic connection/tool-agent check (makes hosted model calls
 ```
 
 It prints pass/fail metadata without keys, provider error bodies, or reasoning content.
-Alembic is installed for future schema migrations; no database tables are created.
+Phase 1 persists patients and episodes in PostgreSQL. Set `POSTGRES_ENABLED=true` and configure
+`POSTGRES_URL`, then apply the migration with `python -m alembic upgrade head`. The API includes
+`POST /api/v1/patients`, `GET /api/v1/patients/{patient_id}`, `POST /api/v1/episodes`,
+`GET /api/v1/episodes/{episode_id}`, and `GET /api/v1/patients/{patient_id}/episodes`.
+These endpoints have no authentication by user direction and are for localhost-only fictional
+development data. They are not suitable for real patient records or deployment.
 
 ## Logging and monitoring
 
@@ -100,7 +105,7 @@ or behind access controls when deploying.
 Errors use `{"error":{"code":"NOT_FOUND","message":"Resource not found.","details":[]},"request_id":"..."}`.
 Codes include `VALIDATION_ERROR` (422), `NOT_FOUND` (404), `HTTP_ERROR` (original
 HTTP status), `DEPENDENCY_UNAVAILABLE` (503), `CONFIGURATION_ERROR` (503 for
-unconfigured LLM), and `INTERNAL_ERROR` (500). Raise `AppError` with a safe public
+unconfigured LLM), `RESOURCE_CONFLICT` (409), and `INTERNAL_ERROR` (500). Raise `AppError` with a safe public
 message for expected service failures. Unexpected exceptions return a generic
 message. Validation errors omit submitted values.
 

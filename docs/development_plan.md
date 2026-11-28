@@ -1,6 +1,6 @@
 # Development plan: patient digital twin and agentic follow-up
 
-Plan v1 — 2026-11-28 (Asia/Calcutta). Planning only; no business implementation authorized by this task.
+Plan v1 — 2026-11-28 (Asia/Calcutta). Phases 0–1 are verified; Phases 2–13 remain planned and unimplemented.
 
 Requirements: [project_idea.md](project_idea.md). Evidence and sources: [research_notes.md](research_notes.md).
 Progress and resumption instructions: [memory.md](memory.md).
@@ -66,15 +66,17 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** baseline report, approved development assumptions, adapter contracts, dataset feasibility result or explicit scoped blocker, and a clinical-policy decision list. Never invent a telehealth API or mark dataset access complete based on a web page.
 
-## Phase 1 — PostgreSQL domain foundation, access, consent, and audit
+## Phase 1 — PostgreSQL patient and episode foundation
 
-**Implement:** Alembic migrations; tenant, patient reference, clinician assignment, episode, consent history, immutable audit-event and outbox schemas. Integrate the existing identity issuer if available; otherwise isolate a documented development issuer behind an adapter. Validate token signature, issuer, audience, expiry, roles, and patient assignments. Plan row-level policies and test them using the actual runtime database role, including owner/bypass behavior. Add transaction helpers, optimistic versions, pagination, and bounded requests.
+**User-directed scope:** no authentication, users, tenants, clinician assignments, or consent endpoint in this phase. Keep the unauthenticated API bound to localhost and use fictional development records only. This simplifies the current demo; it does not provide a boundary for real patient data or deployment.
 
-**Planned APIs:** `GET /me`; `POST /patients`; `POST /patients/{id}/consents`; `POST /episodes`; `GET /episodes/{id}`. Dev-only patient creation may be replaced by telehealth import in the final contract.
+**Implement:** Alembic migrations for `patients`, `episodes`, and request-correlated `audit_events`; async SQLAlchemy transaction services; UUID identifiers; foreign keys/checks/indexes; bounded episode listing; duplicate external-reference conflict handling; and safe not-found/validation errors. Do not add an outbox until a downstream projection or worker consumes it.
 
-**Actual gate:** migrate an empty real PostgreSQL database, exercise role-specific HTTP calls, persist an episode, restart, read it back, revoke consent, and verify further ingestion/action denial. Negative tests: invalid/expired token, patient A requesting patient B, wrong clinician, tenant leakage, failed transaction rollback, audit attribution, and idempotent create replay. Verify schema upgrade/rollback on disposable fixtures.
+**APIs:** `POST /api/v1/patients`; `GET /api/v1/patients/{patient_id}`; `POST /api/v1/episodes`; `GET /api/v1/episodes/{episode_id}`; `GET /api/v1/patients/{patient_id}/episodes?limit=50&offset=0`.
 
-**Exit:** no cross-patient access, consent history preserved, audit written with business changes, and all migrations reproducible. [OWASP object-level authorization](https://api-security.owasp.org/editions/2023/en/0x11-t10/) informs this gate.
+**Actual gate:** migrate an empty real PostgreSQL project database; create and fetch a patient and episode through HTTP; list episodes; verify audit rows and request IDs; reject duplicate external references, unknown patients, invalid timestamps and bad pagination; restart Uvicorn and read the same records; verify migration state and regression suite. No authorization or consent-revocation tests apply to this reduced scope.
+
+**Exit:** reproducible schema, successful live persistence across restart, audit events for writes, and all focused plus regression checks pass. Authentication and consent requirements must be decided before any real patient data or external clinical integration is introduced.
 
 ## Phase 2 — Clinician-entered care plans and versioning
 

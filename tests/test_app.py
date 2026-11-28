@@ -112,3 +112,15 @@ def test_llm_initialization_does_not_call_provider():
         assert app.state.clients.llm is not None
         assert client.get("/api/v1/health").status_code == 200
     assert app.state.clients.http.is_closed
+
+
+def test_app_settings_are_isolated_between_app_instances():
+    first_settings = Settings(_env_file=None, environment="test", app_name="First")
+    second_settings = Settings(_env_file=None, environment="test", app_name="Second")
+    first_app = create_app(first_settings)
+    second_app = create_app(second_settings)
+
+    assert first_app.state.settings is first_settings
+    assert second_app.state.settings is second_settings
+    assert first_app.title == "First"
+    assert second_app.title == "Second"
