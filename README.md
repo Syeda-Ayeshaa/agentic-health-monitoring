@@ -1,0 +1,97 @@
+# Agentic Health Monitoring
+
+Python 3.11+ / FastAPI foundation for LangChain and LangGraph, PostgreSQL, and Neo4j.
+
+## Local development (PowerShell)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e '.[dev]'
+Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Swagger: http://127.0.0.1:8000/docs. OpenAPI: `/openapi.json`. ReDoc: `/redoc`.
+Use `.\.venv\Scripts\Activate.ps1` to activate the environment interactively.
+
+```text
+app/
+  api/v1/             # Versioned routes
+  api/dependencies.py # Inject shared clients and per-request DB sessions
+  clients/            # PostgreSQL, Neo4j, HTTP and optional LLM clients
+  core/               # Logging, metrics, middleware and error handlers
+  models/             # API schemas and future database models
+  services/
+    agents/prompts.py  # Agent prompts; graph implementations go here
+    ml_models/        # Model loading and inference
+  main.py             # App factory and startup/shutdown lifecycle
+  settings.py         # Environment configuration
+.env                  # Local configuration, ignored by Git
+observability/        # Prometheus scrape and Grafana datasource configuration
+tests/
+```
+
+## Clients and services
+
+Clients are created once per application worker in the FastAPI lifespan and closed
+on shutdown, including partial startup failures. Use `get_clients`,
+`get_postgres_session`, `get_neo4j_driver`, and `get_llm` dependencies rather than
+constructing clients in service methods. PostgreSQL sessions are per request;
+services own transactions with `async with session.begin():`.
+
+Set `POSTGRES_ENABLED=true` and/or `NEO4J_ENABLED=true` only after configuring and
+starting those databases. Enabled databases must connect successfully at startup.
+`/api/v1/health` checks the API; `/api/v1/health/ready` checks enabled databases
+with bounded timeouts. Disabled databases are explicitly reported as disabled.
+Set `OPENAI_API_KEY` and `LLM_MODEL` to enable the shared ChatOpenAI client. There
+are no agent runs or paid model calls during startup. LangChain and LangGraph are
+installed; business agents, tools and graph workflows are left for implementation.
+Alembic is installed for future schema migrations; no database tables are created.
+
+## Logging and monitoring
+
+Application logs are JSON on stdout with UTC timestamps, severity, logger and
+request ID. Access events include method, matched route, status and duration.
+`X-Request-ID` accepts UUIDs and generates one otherwise; it is echoed on responses.
+Request bodies, headers, query strings, raw URL paths and exception messages are
+excluded from built-in request/error logs. Custom service logs must follow the same
+privacy discipline. Exception types are recorded; sanitized stack diagnostics can
+be added when an operational need and suitable redaction policy are established.
+
+Prometheus **collects metrics**; Grafana **visualizes metrics and logs**. The API
+exports request counts and latency histograms at `/metrics/`, with matched route
+labels to avoid unbounded cardinality. Use one Uvicorn worker per process with the
+current in-process registry. Multi-worker aggregation needs additional configuration.
+
+Native local Prometheus can use `observability/prometheus.yml`. Point Grafana's
+provisioning directory at `observability/grafana/provisioning`, or add a Prometheus
+datasource manually at `http://localhost:9090`. Example dashboard queries:
+
+```promql
+sum by (route) (rate(http_requests_total[5m]))
+sum(rate(http_requests_total{status_code=~"5.."}[5m]))
+histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))
+```
+
+These configurations assume native services on the same host. Prometheus,
+Grafana, persistent log storage (such as Loki), log shipping, dashboards, and
+Docker orchestration are **not running or provisioned yet**. Add them during the
+Docker stage, updating service hostnames then. Keep metrics on an internal network
+or behind access controls when deploying.
+
+## Errors and checks
+
+Errors use `{"error":{"code":"NOT_FOUND","message":"Resource not found.","details":[]},"request_id":"..."}`.
+Codes include `VALIDATION_ERROR` (422), `NOT_FOUND` (404), `HTTP_ERROR` (original
+HTTP status), `DEPENDENCY_UNAVAILABLE` (503), `CONFIGURATION_ERROR` (503 for
+unconfigured LLM), and `INTERNAL_ERROR` (500). Raise `AppError` with a safe public
+message for expected service failures. Unexpected exceptions return a generic
+message. Validation errors omit submitted values.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+```
+
+`requirements.lock.txt` records the installed environment after setup. To recreate
+the dependency versions, install it before installing this package with `--no-deps`.
