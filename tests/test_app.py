@@ -18,7 +18,7 @@ def make_app():
             environment="test",
             postgres_enabled=False,
             neo4j_enabled=False,
-            openai_api_key="",
+            gemini_api_key="",
         )
     )
 
@@ -105,7 +105,7 @@ def test_llm_initialization_does_not_call_provider():
             environment="test",
             postgres_enabled=False,
             neo4j_enabled=False,
-            openai_api_key="sk-local-test-only",
+            gemini_api_key="sk-local-test-only",
         )
     )
     with TestClient(app) as client:

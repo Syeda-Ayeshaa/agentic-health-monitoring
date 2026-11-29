@@ -18,7 +18,7 @@ def create_project_agent(
     system_prompt: str = SYSTEM_PROMPT,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
-    """Build project agents with LangChain on the shared NVIDIA model.
+    """Build project agents with LangChain on the shared Gemini model.
 
     Domain agents supply their approved tools and prompts. Durable case workflows
     must also supply a persistent checkpointer when that phase is implemented.

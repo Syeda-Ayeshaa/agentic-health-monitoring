@@ -6,5 +6,6 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 logs/
+var/prescriptions/
 .coverage
 htmlcov/

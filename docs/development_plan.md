@@ -1,11 +1,11 @@
 # Development plan: patient digital twin and agentic follow-up
 
-Plan v2 — 2026-11-28 (Asia/Calcutta). Phases 0–3 are verified; Phases 4–14 remain planned and unimplemented.
+Plan v3 ? 2026-11-29 (Asia/Calcutta). Phases 0?4 are verified for localhost fictional-data use; Phases 5?14 remain planned.
 
 Requirements: [project_idea.md](project_idea.md). Evidence and sources: [research_notes.md](research_notes.md).
 Progress and resumption instructions: [memory.md](memory.md).
 
-Provider update (2026-11-28): the user selected NVIDIA's hosted `mistralai/mistral-large-4-1t-a52b` through LangChain `ChatNVIDIA`, retaining `OPENAI_API_KEY` as the local credential variable. The shared client and LangChain agent factory are implemented and live text/tool checks passed; this did not validate image extraction. See [migration evidence](phase_reports/nvidia-client-migration.md).
+Provider update (2026-11-29): Gemini 3.5 Flash-Lite through LangChain `ChatGoogleGenerativeAI` is the shared model; `GEMINI_API_KEY` is read from `.env`. Synthetic text/tool-agent checks passed. Phase 4 validates JSON locally because Gemini rejected the full nested Pydantic schema as too complex. Earlier NVIDIA migration evidence is historical only.
 
 The first deliverable is a backend demonstration using fictional patient episodes and research-data forecasting. The existing telehealth app is described in the idea, but its source and integration contracts have not been supplied. Real connectors therefore require contract discovery; a simulator can demonstrate behavior but cannot prove that a real integration works.
 
@@ -90,15 +90,19 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Exit:** verified for the localhost fictional-data scope. Phase 4 OCR must create an unapproved draft through this lifecycle and cannot activate it.
 
-## Phase 4 — Prescription image/PDF extraction and review
+## Phase 4 ? Prescription image/PDF extraction and review ? VERIFIED (local fictional-data scope)
 
-**Implement:** controlled upload limits, media sniffing, file integrity checks, safe storage, document metadata, extraction job status, and a hosted multimodal adapter. Start with a persisted extraction-job table/runner; generalize it into the shared worker in Phase 7. Use Pydantic output, nullable uncertain fields, page/text anchors, and clinician corrections. If the provider cannot localize fields, retain page and source excerpt plus explicit localization limits; never fabricate bounding boxes. Hash and version document, prompt, provider/model, and extraction output.
+**Implemented:** Gemini 3.5 Flash-Lite is the shared LangChain provider. PDF text-layer and scanned-page extraction plus JPEG, PNG, and WebP uploads have byte/page bounds, MIME allowlist, signature checks, safe storage, and invalid-PDF handling. Source bytes are stored under `var/prescriptions/`; PostgreSQL stores SHA-256, filename/MIME, episode/plan link, model, prompt version, and extracted JSON. The prompt treats document contents as untrusted. Gemini JSON is parsed and locally validated with Pydantic; supported grounded-value response variants are normalized. A populated clinical value without quote and page evidence is nulled and marked unresolved. Upload creates only a Phase 3 version-1 draft; it cannot approve the plan. Phase 3 GET/PATCH APIs support clinician review/correction.
 
-**Planned APIs:** `POST /prescription-documents`; `POST /prescription-documents/{id}/extractions` returning a job reference; `GET /extractions/{id}`; `PATCH /extractions/{id}/draft`; `POST /extractions/{id}/care-plan`. Approval reuses Phase 3.
+**Implemented APIs:** `POST /api/v1/episodes/{episode_id}/prescription-documents` (synchronous upload/extract/draft creation); `GET /api/v1/prescription-documents/{document_id}/content` (source retrieval); `GET`/`PATCH /api/v1/care-plans/{care_plan_id}` (draft review/edit through Phase 3). Response includes extraction evidence and `approval_required: true`.
 
-**Actual gate:** upload fictional clear, blurred, conflicting, incomplete, multipage, unsupported, and instruction-injection documents. Verify source traceability, null unresolved fields, bounded retries, corrupted file rejection, authorization, and no automatic plan activation. Compare extracted fields against a human-labeled fixture set, reporting per-field exact match and ungrounded populated fields. Run at least one real provider sandbox call with fictional material; mocks alone leave the provider gate unverified.
+**Actual gate:** applied migration `7a4e91d3c6b2`. A live Gemini text request and LangChain tool-agent check passed. A synthetic fictional PDF went through the API with PostgreSQL and Gemini: patient/episode creation succeeded; upload returned 201 with a medication, quoted/page-anchored strength, and unapproved draft; source retrieval and draft readback returned 200. Blank synthetic imagery was returned as unresolved rather than invented details. Results from the occupied, unidentified listener on port 8016 were excluded. No real patient data was sent.
 
-**Exit:** extraction and human review work through HTTP; no unsupported populated critical field in the acceptance fixtures. Schema conformance alone is not correctness: see [structured output](https://docs.langchain.com/oss/python/langchain/structured-output).
+**Verification:** 22 pytest tests passed; Ruff, formatting, and `pip check` passed; Alembic is at `7a4e91d3c6b2 (head)` and `alembic check` found no drift. See [Phase 4 report](phase_reports/phase-04.md).
+
+**Limits:** extraction is synchronous. Durable extraction jobs/retry recovery are deferred to Phase 7's shared worker. A labeled matrix for blurred, conflicting, incomplete, multipage, and injection-containing documents and field-level accuracy remains untested. No auth/consent API was added; use localhost and fictional content only.
+
+**Exit:** verified for this local demonstration path; this is not clinical validation.
 
 ## Phase 5 — Observation ingestion and an accurate treatment timeline
 

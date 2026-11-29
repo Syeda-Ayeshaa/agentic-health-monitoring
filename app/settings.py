@@ -27,15 +27,17 @@ class Settings(BaseSettings):
     neo4j_username: str = "neo4j"
     neo4j_password: SecretStr = SecretStr("change-me")
     neo4j_database: str = "neo4j"
-    # Existing environment variable contains the NVIDIA API key.
-    openai_api_key: SecretStr = SecretStr("")
-    llm_model: str = "mistralai/mistral-large-4-1t-a52b"
+    gemini_api_key: SecretStr = SecretStr("")
+    llm_model: str = "gemini-3.5-flash-lite"
     llm_temperature: float = Field(default=0.5, ge=0, le=2)
-    llm_top_p: float = Field(default=1, ge=0, le=1)
+    llm_top_p: float = Field(default=0.95, ge=0, le=1)
     llm_max_completion_tokens: int = Field(default=4096, gt=0)
-    llm_reasoning_effort: Literal["low", "medium", "high"] = "high"
+    llm_reasoning_effort: Literal["low", "medium", "high"] = "medium"
     llm_timeout_seconds: float = Field(default=90, gt=0, le=300)
     dependency_timeout_seconds: float = Field(default=5, gt=0, le=60)
+    prescription_storage_dir: Path = Path("var/prescriptions")
+    prescription_max_upload_bytes: int = Field(default=10_000_000, gt=0, le=50_000_000)
+    prescription_max_pages: int = Field(default=8, gt=0, le=8)
 
 
 @lru_cache

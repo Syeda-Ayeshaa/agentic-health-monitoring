@@ -4,7 +4,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 
 from httpx import AsyncClient
-from langchain_nvidia_ai_endpoints import ChatNVIDIA
+from langchain_google_genai import ChatGoogleGenerativeAI
 from neo4j import AsyncDriver
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
@@ -23,7 +23,7 @@ class Clients:
     sessions: async_sessionmaker | None = None
     redis: Redis | None = None
     neo4j: AsyncDriver | None = None
-    llm: ChatNVIDIA | None = None
+    llm: ChatGoogleGenerativeAI | None = None
 
 
 @asynccontextmanager
@@ -48,7 +48,6 @@ async def managed_clients(settings: Settings) -> AsyncIterator[Clients]:
             stack.push_async_callback(clients.neo4j.close)
             async with asyncio.timeout(settings.dependency_timeout_seconds):
                 await clients.neo4j.verify_connectivity()
-        if settings.openai_api_key.get_secret_value():
-            # NVIDIA owns its request transports; the generic HTTP client stays separate.
+        if settings.gemini_api_key.get_secret_value():
             clients.llm = create_llm(settings)
         yield clients
