@@ -11,11 +11,28 @@ from app.models.care_plans import (
     CarePlanDraftUpdate,
     CarePlanVersionCreate,
 )
-from app.models.entities import AuditEvent, CarePlan, CarePlanVersion, Episode
+from app.models.entities import (
+    AuditEvent,
+    CarePlan,
+    CarePlanVersion,
+    Episode,
+    GraphOutboxEvent,
+)
 
 
 def _content_dict(content) -> dict:
     return content.model_dump(mode="json")
+
+
+def _add_graph_event(session: AsyncSession, plan: CarePlan) -> None:
+    session.add(
+        GraphOutboxEvent(
+            aggregate_type="episode",
+            aggregate_id=plan.episode_id,
+            event_type="care_plan.upsert",
+            payload={"episode_id": str(plan.episode_id), "care_plan_id": str(plan.id)},
+        )
+    )
 
 
 async def _get_plan_for_update(session: AsyncSession, care_plan_id: UUID) -> CarePlan:
@@ -64,6 +81,7 @@ async def create_care_plan(
                 details={"version": 1},
             )
         )
+        _add_graph_event(session, plan)
         await session.flush()
     return plan, [version]
 
@@ -95,6 +113,7 @@ async def update_care_plan_draft(
                 details={"version": version.version_number},
             )
         )
+        _add_graph_event(session, plan)
         await session.flush()
         versions = list(
             await session.scalars(
@@ -146,6 +165,7 @@ async def create_care_plan_version(
                 details={"version": version.version_number},
             )
         )
+        _add_graph_event(session, plan)
         await session.flush()
         versions = list(
             await session.scalars(
@@ -228,6 +248,7 @@ async def approve_care_plan_version(
                 },
             )
         )
+        _add_graph_event(session, plan)
         await session.flush()
         versions = list(
             await session.scalars(

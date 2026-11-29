@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     llm_reasoning_effort: Literal["low", "medium", "high"] = "medium"
     llm_timeout_seconds: float = Field(default=90, gt=0, le=300)
     dependency_timeout_seconds: float = Field(default=5, gt=0, le=60)
+    graph_outbox_batch_size: int = Field(default=100, gt=0, le=1000)
     prescription_storage_dir: Path = Path("var/prescriptions")
     prescription_max_upload_bytes: int = Field(default=10_000_000, gt=0, le=50_000_000)
     prescription_max_pages: int = Field(default=8, gt=0, le=8)

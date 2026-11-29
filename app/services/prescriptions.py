@@ -9,7 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
-from app.models.entities import AuditEvent, CarePlan, CarePlanVersion, Episode, PrescriptionDocument
+from app.models.entities import (
+    AuditEvent,
+    CarePlan,
+    CarePlanVersion,
+    Episode,
+    GraphOutboxEvent,
+    PrescriptionDocument,
+)
 from app.models.prescriptions import PrescriptionExtraction
 from app.services.agents.prompts import (
     PRESCRIPTION_EXTRACTION_PROMPT,
@@ -244,6 +251,15 @@ async def ingest_prescription(
                         resource_id=plan.id,
                         request_id=request_id,
                         details={"version": 1},
+                    ),
+                    GraphOutboxEvent(
+                        aggregate_type="episode",
+                        aggregate_id=episode_id,
+                        event_type="care_plan.upsert",
+                        payload={
+                            "episode_id": str(episode_id),
+                            "care_plan_id": str(plan.id),
+                        },
                     ),
                 ]
             )

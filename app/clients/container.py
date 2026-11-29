@@ -43,7 +43,7 @@ async def managed_clients(settings: Settings) -> AsyncIterator[Clients]:
             async with asyncio.timeout(settings.dependency_timeout_seconds):
                 async with clients.postgres.connect() as connection:
                     await connection.exec_driver_sql("SELECT 1")
-        if settings.neo4j_enabled:
+        if settings.neo4j_enabled and clients.neo4j is None:
             clients.neo4j = create_neo4j_driver(settings)
             stack.push_async_callback(clients.neo4j.close)
             async with asyncio.timeout(settings.dependency_timeout_seconds):

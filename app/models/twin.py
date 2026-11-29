@@ -1,0 +1,48 @@
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+
+class TwinEvidence(BaseModel):
+    kind: Literal["observation", "patient_report"]
+    id: UUID
+    observed_at: datetime | None = None
+    received_at: datetime | None = None
+    reported_at: datetime | None = None
+    happened_at: datetime | None = None
+    happened_on: date | None = None
+    source: str | None = None
+    source_event_id: str | None = None
+    source_device: str | None = None
+    observation_type: str | None = None
+    value: float | None = None
+    unit: str | None = None
+    time_offset_minutes: int | None = None
+    quality_flags: list[str] | None = None
+    report_type: str | None = None
+    original_text: str | None = None
+    time_precision: str | None = None
+
+
+class GraphProjectionStatus(BaseModel):
+    status: Literal["disabled", "stale", "current", "unavailable"]
+    pending_events: int
+    relationship_count: int | None
+
+
+class EpisodeTwinResponse(BaseModel):
+    episode_id: UUID
+    patient_id: UUID
+    as_of: datetime
+    graph: GraphProjectionStatus
+    current_plan_version_ids: list[UUID]
+    plan_versions: list[dict]
+    observation_counts: dict[str, int]
+    observed_summaries: list[dict]
+    evidence_sample_limit: int
+    patient_report_count: int
+    correction_count: int
+    evidence: list[TwinEvidence]
+    warnings: list[str]

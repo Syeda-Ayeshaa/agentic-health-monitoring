@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
-from app.models.entities import AuditEvent, Episode, Patient
+from app.models.entities import AuditEvent, Episode, GraphOutboxEvent, Patient
 from app.models.episodes import EpisodeCreate
 from app.services.patients import get_patient
 
@@ -30,6 +30,14 @@ async def create_episode(session: AsyncSession, data: EpisodeCreate, request_id:
                 resource_id=episode.id,
                 request_id=request_id,
                 details={},
+            )
+        )
+        session.add(
+            GraphOutboxEvent(
+                aggregate_type="episode",
+                aggregate_id=episode.id,
+                event_type="episode.upsert",
+                payload={"episode_id": str(episode.id)},
             )
         )
     return episode

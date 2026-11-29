@@ -157,6 +157,23 @@ At the next consultation, the clinician can see the sequence from original plan 
 
 For example, an agent should be able to answer **“Which prescription was active when Meera reported dizziness, what readings were available then, and what did her clinician do?”** The graph connects the report to the applicable plan version, observation period, original patient statement, and follow-up outcome. If a start date or reading is corrected later, the record can distinguish the updated episode from the earlier review.
 
+### Two RAG features for clinician review
+
+Retrieval-augmented generation (RAG) lets the service answer questions and assemble review briefs from the authorized patient record. Neo4j identifies the relevant patient, treatment episode, and prescription version. The service then retrieves the associated notes, prescription excerpts, patient replies, and decisions. Exact readings and forecasts come from their source records.
+
+#### 1. Patient timeline Q&A
+
+A clinician or the Evidence Investigator can ask questions such as **“What changed since the last consultation?”**, **“Which plan was active when Meera reported dizziness?”**, or **“What did we know when we decided to reschedule?”** Each factual claim links to its source, such as the approved prescription, the patient’s original reply, a reading, or the clinician’s review.
+
+The answer respects the time in the question. A question about the current plan uses the latest approved version that is in effect. A historical question uses the version that applied at the relevant time. A question about what the clinician knew at an earlier review only uses information available by that review. A late-synced reading can appear in today’s timeline with its actual arrival time. If the record cannot establish an answer, the service identifies the missing or conflicting evidence.
+
+#### 2. Evidence packs for clinician review
+
+When a case opens, the service assembles a short, source-linked brief for Step 9. It brings together **why the case opened, the applicable care plan, the relevant observations and their coverage, the patient’s own words, any relevant forecast, and the questions or actions still outstanding**. It can also prepare a pre-visit brief for the next consultation using the latest case status and follow-up outcome.
+
+For example, Meera’s review brief can show that her plan was approved on Monday, she reported starting Thursday, and she later reported dizziness. It links to the original reply and the readings that were available at the review. Forecasts are labelled as estimates, and a missing reading or unresolved start date is visible. The clinician uses the brief to review the evidence and record the next decision.
+
+
 ## 4. Data the service uses
 
 | Data group | Examples | How it is used |

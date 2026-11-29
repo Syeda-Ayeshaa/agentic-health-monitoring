@@ -3,9 +3,11 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -78,6 +80,33 @@ class AuditEvent(Base):
     )
 
 
+class GraphOutboxEvent(Base):
+    __tablename__ = "graph_outbox_events"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'processing', 'processed', 'failed', 'dead_letter')",
+            name="ck_graph_outbox_events_status",
+        ),
+        Index("ix_graph_outbox_events_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    aggregate_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    aggregate_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Observation(Base):
     __tablename__ = "observations"
     __table_args__ = (
@@ -89,6 +118,10 @@ class Observation(Base):
             name="ck_observations_type",
         ),
         CheckConstraint("value > 0", name="ck_observations_value_positive"),
+        CheckConstraint(
+            "time_precision IN ('exact', 'minute', 'approximate', 'unknown')",
+            name="ck_observations_time_precision",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -109,6 +142,91 @@ class Observation(Base):
     unit: Mapped[str] = mapped_column(String(32), nullable=False)
     metadata_json: Mapped[dict] = mapped_column(
         "metadata", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    source_device: Mapped[str | None] = mapped_column(String(160))
+    observed_offset_minutes: Mapped[int | None] = mapped_column(Integer)
+    time_precision: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="unknown"
+    )
+    quality_flags: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    normalized_value: Mapped[float | None] = mapped_column(Float)
+    normalized_unit: Mapped[str | None] = mapped_column(String(32))
+
+
+class IngestionJob(Base):
+    __tablename__ = "ingestion_jobs"
+    __table_args__ = (
+        CheckConstraint("status = 'succeeded'", name="ck_ingestion_jobs_status"),
+        Index("ix_ingestion_jobs_episode_id", "episode_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("episodes.id", ondelete="RESTRICT"), nullable=False
+    )
+    source: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="succeeded")
+    received_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    duplicate_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class PatientReport(Base):
+    __tablename__ = "patient_reports"
+    __table_args__ = (
+        Index("ix_patient_reports_episode_id", "episode_id"),
+        CheckConstraint(
+            "report_type IN ('treatment_start', 'dose_acknowledgement', 'symptom', "
+            "'barrier', 'note')",
+            name="ck_patient_reports_type",
+        ),
+        CheckConstraint(
+            "time_precision IN ('exact', 'date', 'approximate', 'unknown')",
+            name="ck_patient_reports_precision",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    patient_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False
+    )
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("episodes.id", ondelete="RESTRICT"), nullable=False
+    )
+    report_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    original_text: Mapped[str] = mapped_column(String(4000), nullable=False)
+    details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    happened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    happened_offset_minutes: Mapped[int | None] = mapped_column(Integer)
+    happened_on: Mapped[datetime | None] = mapped_column(Date)
+    time_precision: Mapped[str] = mapped_column(String(16), nullable=False)
+    reported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ObservationCorrection(Base):
+    __tablename__ = "observation_corrections"
+    __table_args__ = (Index("ix_observation_corrections_observation_id", "observation_id"),)
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    observation_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("observations.id", ondelete="RESTRICT"), nullable=False
+    )
+    previous: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    corrected: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    reason: Mapped[str] = mapped_column(String(1000), nullable=False)
+    request_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    corrected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

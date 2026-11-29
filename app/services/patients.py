@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
-from app.models.entities import AuditEvent, Patient
+from app.models.entities import AuditEvent, GraphOutboxEvent, Patient
 from app.models.patients import PatientCreate
 
 
@@ -22,6 +22,15 @@ async def create_patient(session: AsyncSession, data: PatientCreate, request_id:
                     resource_id=patient.id,
                     request_id=request_id,
                     details={},
+                )
+            )
+            await session.flush()
+            session.add(
+                GraphOutboxEvent(
+                    aggregate_type="patient",
+                    aggregate_id=patient.id,
+                    event_type="patient.upsert",
+                    payload={"patient_id": str(patient.id)},
                 )
             )
     except IntegrityError as exc:
