@@ -10,7 +10,7 @@ from app.settings import Settings
 async def test_managed_clients_initializes_and_closes_shared_redis(monkeypatch):
     redis_client = AsyncMock()
     monkeypatch.setattr(container, "create_redis_client", lambda settings: redis_client)
-    settings = Settings(redis_enabled=True)
+    settings = Settings(_env_file=None, redis_enabled=True)
 
     async with container.managed_clients(settings) as clients:
         assert clients.redis is redis_client

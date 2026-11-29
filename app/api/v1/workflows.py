@@ -1,0 +1,179 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import get_postgres_session
+from app.models.errors import ErrorResponse
+from app.models.workflows import (
+    ReminderAcknowledgeCreate,
+    ReminderAcknowledgmentResponse,
+    ReminderResponse,
+    ReminderScheduleCreate,
+    WorkflowCaseCreate,
+    WorkflowCaseDecisionCreate,
+    WorkflowCaseDecisionResponse,
+    WorkflowCaseReplyCreate,
+    WorkflowCaseReplyResponse,
+    WorkflowCaseResponse,
+)
+from app.services.workflows import (
+    acknowledge_reminder,
+    create_case,
+    create_case_reply,
+    create_reminder,
+    decide_case,
+    get_case,
+    list_episode_reminders,
+)
+
+episode_router = APIRouter(prefix="/episodes", tags=["Cases and reminders"])
+case_router = APIRouter(prefix="/cases", tags=["Cases and reminders"])
+reminder_router = APIRouter(prefix="/reminders", tags=["Cases and reminders"])
+
+
+def _case_response(case) -> WorkflowCaseResponse:
+    return WorkflowCaseResponse(
+        id=case.id,
+        episode_id=case.episode_id,
+        case_type=case.case_type,
+        reason=case.reason,
+        question=case.question,
+        status=case.status,
+        thread_id=case.thread_id,
+        version=case.version,
+        created_at=case.created_at,
+        updated_at=case.updated_at,
+        replies=[
+            WorkflowCaseReplyResponse(
+                id=reply.id,
+                case_id=reply.case_id,
+                client_message_id=reply.client_message_id,
+                message=reply.message,
+                status="received",
+                created_at=reply.created_at,
+            )
+            for reply in getattr(case, "replies", [])
+        ],
+        decisions=[
+            WorkflowCaseDecisionResponse.model_validate(decision)
+            for decision in getattr(case, "decisions", [])
+        ],
+    )
+
+
+@episode_router.post(
+    "/{episode_id}/cases",
+    response_model=WorkflowCaseResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {"model": ErrorResponse}},
+)
+async def create_workflow_case(
+    episode_id: UUID,
+    payload: WorkflowCaseCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> WorkflowCaseResponse:
+    case = await create_case(session, episode_id, payload, request.state.request_id)
+    return _case_response(case)
+
+
+@case_router.get(
+    "/{case_id}", response_model=WorkflowCaseResponse, responses={404: {"model": ErrorResponse}}
+)
+async def read_workflow_case(
+    case_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> WorkflowCaseResponse:
+    return _case_response(await get_case(session, case_id))
+
+
+@case_router.post(
+    "/{case_id}/replies",
+    response_model=WorkflowCaseReplyResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+async def reply_to_workflow_case(
+    case_id: UUID,
+    payload: WorkflowCaseReplyCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> WorkflowCaseReplyResponse:
+    case, reply = await create_case_reply(session, case_id, payload, request.state.request_id)
+    return WorkflowCaseReplyResponse(
+        id=reply.id,
+        case_id=reply.case_id,
+        client_message_id=reply.client_message_id,
+        message=reply.message,
+        status="received",
+        created_at=reply.created_at,
+    )
+
+
+@case_router.post(
+    "/{case_id}/decisions",
+    response_model=WorkflowCaseResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+async def record_case_decision(
+    case_id: UUID,
+    payload: WorkflowCaseDecisionCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> WorkflowCaseResponse:
+    await decide_case(session, case_id, payload, request.state.request_id)
+    return _case_response(await get_case(session, case_id))
+
+
+@episode_router.post(
+    "/{episode_id}/reminders",
+    response_model=ReminderResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+async def schedule_episode_reminder(
+    episode_id: UUID,
+    payload: ReminderScheduleCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> ReminderResponse:
+    reminder = await create_reminder(session, episode_id, payload, request.state.request_id)
+    return ReminderResponse.model_validate(reminder)
+
+
+@episode_router.get(
+    "/{episode_id}/reminders",
+    response_model=list[ReminderResponse],
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_episode_reminders(
+    episode_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> list[ReminderResponse]:
+    return [
+        ReminderResponse.model_validate(item)
+        for item in await list_episode_reminders(session, episode_id)
+    ]
+
+
+@reminder_router.post(
+    "/{reminder_id}/acknowledgments",
+    response_model=ReminderAcknowledgmentResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+async def acknowledge_episode_reminder(
+    reminder_id: UUID,
+    payload: ReminderAcknowledgeCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> ReminderAcknowledgmentResponse:
+    _, acknowledgment = await acknowledge_reminder(
+        session, reminder_id, payload, request.state.request_id
+    )
+    return ReminderAcknowledgmentResponse(
+        reminder_id=reminder_id,
+        acknowledgment=acknowledgment.acknowledgment,
+        patient_report_id=acknowledgment.report_id,
+        acknowledged_at=acknowledgment.acknowledged_at,
+    )

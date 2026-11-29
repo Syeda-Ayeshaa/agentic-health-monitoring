@@ -1,12 +1,15 @@
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 
 from httpx import AsyncClient
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from neo4j import AsyncDriver
 from redis.asyncio import Redis
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.clients.llm import create_llm
@@ -24,6 +27,7 @@ class Clients:
     redis: Redis | None = None
     neo4j: AsyncDriver | None = None
     llm: ChatGoogleGenerativeAI | None = None
+    checkpointer: AsyncPostgresSaver | None = None
 
 
 @asynccontextmanager
@@ -43,6 +47,15 @@ async def managed_clients(settings: Settings) -> AsyncIterator[Clients]:
             async with asyncio.timeout(settings.dependency_timeout_seconds):
                 async with clients.postgres.connect() as connection:
                     await connection.exec_driver_sql("SELECT 1")
+            os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
+            checkpointer_url = make_url(settings.postgres_url.get_secret_value())
+            checkpointer_url = checkpointer_url.set(drivername="postgresql")
+            clients.checkpointer = await stack.enter_async_context(
+                AsyncPostgresSaver.from_conn_string(
+                    checkpointer_url.render_as_string(hide_password=False)
+                )
+            )
+            await clients.checkpointer.setup()
         if settings.neo4j_enabled and clients.neo4j is None:
             clients.neo4j = create_neo4j_driver(settings)
             stack.push_async_callback(clients.neo4j.close)

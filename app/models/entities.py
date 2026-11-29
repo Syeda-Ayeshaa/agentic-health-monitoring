@@ -303,3 +303,173 @@ class PrescriptionDocument(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class WorkflowCase(Base):
+    __tablename__ = "workflow_cases"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'waiting_patient', 'reply_received', 'waiting_clinician', "
+            "'monitoring', 'follow_up_requested', 'resolved', 'failed')",
+            name="ck_workflow_cases_status",
+        ),
+        Index("ix_workflow_cases_episode_created", "episode_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("episodes.id", ondelete="RESTRICT"), nullable=False
+    )
+    case_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    reason: Mapped[str] = mapped_column(String(1000), nullable=False)
+    question: Mapped[str] = mapped_column(String(1000), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, server_default="queued")
+    thread_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class WorkflowJob(Base):
+    __tablename__ = "workflow_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "job_type IN ('case.start', 'case.resume', 'reminder.deliver')",
+            name="ck_workflow_jobs_type",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'processing', 'succeeded', 'failed', 'dead_letter')",
+            name="ck_workflow_jobs_status",
+        ),
+        CheckConstraint("attempts >= 0 AND max_attempts > 0", name="ck_workflow_jobs_attempts"),
+        Index("ix_workflow_jobs_due", "status", "available_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    job_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimed_by: Mapped[str | None] = mapped_column(String(100))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="8")
+    last_error: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WorkflowCaseReply(Base):
+    __tablename__ = "workflow_case_replies"
+    __table_args__ = (
+        UniqueConstraint("case_id", "client_message_id", name="uq_case_replies_client_message"),
+        Index("ix_case_replies_case_created", "case_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    case_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("workflow_cases.id", ondelete="RESTRICT"), nullable=False
+    )
+    client_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    message: Mapped[str] = mapped_column(String(4000), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class WorkflowCaseDecision(Base):
+    __tablename__ = "workflow_case_decisions"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    case_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("workflow_cases.id", ondelete="RESTRICT"), nullable=False
+    )
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)
+    notes: Mapped[str | None] = mapped_column(String(2000))
+    recorded_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Reminder(Base):
+    __tablename__ = "reminders"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('scheduled', 'processing', 'sent', 'failed', 'cancelled', 'acknowledged')",
+            name="ck_reminders_status",
+        ),
+        UniqueConstraint("idempotency_key", name="uq_reminders_idempotency_key"),
+        Index("ix_reminders_episode_due", "episode_id", "scheduled_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("episodes.id", ondelete="RESTRICT"), nullable=False
+    )
+    plan_version_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("care_plan_versions.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    instruction_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    instruction: Mapped[str] = mapped_column(String(500), nullable=False)
+    source_schedule: Mapped[str] = mapped_column(String(240), nullable=False)
+    requested_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(80), nullable=False)
+    quiet_hours_start: Mapped[str | None] = mapped_column(String(5))
+    quiet_hours_end: Mapped[str | None] = mapped_column(String(5))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="scheduled")
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    reminder_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("reminders.id", ondelete="RESTRICT"),
+        nullable=False,
+        unique=True,
+    )
+    channel: Mapped[str] = mapped_column(String(24), nullable=False, server_default="simulator")
+    delivered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ReminderAcknowledgment(Base):
+    __tablename__ = "reminder_acknowledgments"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    reminder_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("reminders.id", ondelete="RESTRICT"),
+        nullable=False,
+        unique=True,
+    )
+    report_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("patient_reports.id", ondelete="RESTRICT"),
+        nullable=False,
+        unique=True,
+    )
+    acknowledgment: Mapped[str] = mapped_column(String(24), nullable=False)
+    acknowledged_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

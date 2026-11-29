@@ -11,6 +11,8 @@ from app.api.v1.patients import router as patients_router
 from app.api.v1.prescriptions import documents_router
 from app.api.v1.prescriptions import router as prescriptions_router
 from app.api.v1.twin import router as twin_router
+from app.api.v1.workflows import case_router, reminder_router
+from app.api.v1.workflows import episode_router as workflow_episode_router
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(health_router)
@@ -24,3 +26,6 @@ router.include_router(care_plan_router)
 router.include_router(prescriptions_router)
 router.include_router(documents_router)
 router.include_router(twin_router)
+router.include_router(workflow_episode_router)
+router.include_router(case_router)
+router.include_router(reminder_router)

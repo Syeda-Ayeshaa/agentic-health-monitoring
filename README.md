@@ -8,7 +8,7 @@ Python 3.11+ / FastAPI foundation for LangChain and LangGraph, PostgreSQL, and N
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e '.[dev]'
 Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --no-access-log
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log --loop app.core.asyncio_compat:create_selector_event_loop
 ```
 
 Swagger: http://127.0.0.1:8000/docs. OpenAPI: `/openapi.json`. ReDoc: `/redoc`.
@@ -41,19 +41,25 @@ services own transactions with `async with session.begin():`.
 
 Set `POSTGRES_ENABLED=true` and/or `NEO4J_ENABLED=true` only after configuring and
 starting those databases. Enabled databases must connect successfully at startup.
+Apply schema changes before starting the API or worker:
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m scripts.run_worker
+```
+
+The worker runs PostgreSQL-leased jobs, persists LangGraph checkpoints, and drains
+the Neo4j projection outbox when Neo4j is enabled. Run it in a separate terminal.
+On Windows use the selector-loop Uvicorn command above for psycopg async support.
 `/api/v1/health` checks the API; `/api/v1/health/ready` checks enabled databases
 with bounded timeouts. Disabled databases are explicitly reported as disabled.
-Set `OPENAI_API_KEY` to your **NVIDIA API key** (the existing variable name is retained).
-The shared LangChain `ChatNVIDIA` model uses NVIDIA's hosted endpoint and defaults
-to `mistralai/mistral-large-4-1t-a52b`, temperature 0.5, top-p 1, a 4096-token limit,
-zero frequency/presence penalties, and high reasoning effort. Generation options
-are defined in `app/settings.py` and `.env.example`. No model calls run at startup.
-ChatNVIDIA owns its request transports; the generic shared HTTP client is separate.
+Set `GEMINI_API_KEY` for the shared LangChain `ChatGoogleGenerativeAI` model.
+Provider/model options are defined in `app/settings.py` and `.env.example`.
+No model calls run at startup.
 All project agents use `app.services.agents.factory.create_project_agent`, which
 uses LangChain's `create_agent` on the shared model and accepts tools, a prompt,
-and an optional LangGraph checkpointer. Business roles and durable case workflows
-remain for their planned phases. Text and image-message inputs use ChatNVIDIA's
-standard LangChain message interface; no image files are loaded at startup.
+and an optional LangGraph checkpointer. Phase 7 adds a patient-reply workflow
+persisted with a PostgreSQL LangGraph checkpointer and resumed by the separate worker.
 
 Run the explicit synthetic connection/tool-agent check (makes hosted model calls):
 

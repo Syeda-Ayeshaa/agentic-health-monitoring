@@ -13,6 +13,17 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
+CHECKPOINTER_TABLES = {
+    "checkpoint_migrations",
+    "checkpoints",
+    "checkpoint_writes",
+    "checkpoint_blobs",
+}
+
+
+def include_object(obj, name, object_type, reflected, compare_to):
+    # The LangGraph PostgreSQL saver owns and upgrades its own persistence schema.
+    return not (object_type == "table" and name in CHECKPOINTER_TABLES)
 
 
 def database_url() -> str:
@@ -26,13 +37,19 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
 
 
 def do_run_migrations(connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True,
+        include_object=include_object,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

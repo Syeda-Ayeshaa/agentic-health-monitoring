@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 
 from fastapi import Depends, Request
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,3 +40,9 @@ def get_llm(clients: Clients = Depends(get_clients)) -> ChatGoogleGenerativeAI:
     if clients.llm is None:
         raise AppError(ErrorCode.CONFIGURATION_ERROR, "LLM provider is not configured.", 503)
     return clients.llm
+
+
+def get_checkpointer(clients: Clients = Depends(get_clients)) -> AsyncPostgresSaver:
+    if clients.checkpointer is None:
+        raise AppError(ErrorCode.DEPENDENCY_UNAVAILABLE, "PostgreSQL is disabled.", 503)
+    return clients.checkpointer

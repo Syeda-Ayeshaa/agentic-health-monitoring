@@ -18,6 +18,10 @@ from app.models.entities import (
     Patient,
     PatientReport,
     PrescriptionDocument,
+    Reminder,
+    WorkflowCase,
+    WorkflowCaseDecision,
+    WorkflowCaseReply,
 )
 
 logger = logging.getLogger(__name__)
@@ -41,6 +45,22 @@ CONSTRAINTS = (
     (
         "CREATE CONSTRAINT patient_report_id_unique IF NOT EXISTS "
         "FOR (n:PatientReport) REQUIRE n.id IS UNIQUE"
+    ),
+    (
+        "CREATE CONSTRAINT workflow_case_id_unique IF NOT EXISTS "
+        "FOR (n:WorkflowCase) REQUIRE n.id IS UNIQUE"
+    ),
+    (
+        "CREATE CONSTRAINT case_reply_ref_id_unique IF NOT EXISTS "
+        "FOR (n:CaseReplyRef) REQUIRE n.id IS UNIQUE"
+    ),
+    (
+        "CREATE CONSTRAINT case_decision_id_unique IF NOT EXISTS "
+        "FOR (n:CaseDecision) REQUIRE n.id IS UNIQUE"
+    ),
+    (
+        "CREATE CONSTRAINT reminder_ref_id_unique IF NOT EXISTS "
+        "FOR (n:ReminderRef) REQUIRE n.id IS UNIQUE"
     ),
 )
 
@@ -123,6 +143,20 @@ async def project_episode_from_postgres(
             .limit(100)
         )
     )
+    cases = list(
+        await session.scalars(
+            select(WorkflowCase)
+            .where(WorkflowCase.episode_id == episode_id)
+            .order_by(WorkflowCase.created_at)
+        )
+    )
+    reminders = list(
+        await session.scalars(
+            select(Reminder)
+            .where(Reminder.episode_id == episode_id)
+            .order_by(Reminder.scheduled_at)
+        )
+    )
     async with driver.session(database=database) as graph:
         await graph.run(
             "MERGE (p:Patient {id: $id}) SET p.external_ref = $external_ref, "
@@ -163,12 +197,22 @@ async def project_episode_from_postgres(
             ("PrescriptionDocument", "HAS_SOURCE_DOCUMENT"),
             ("ObservationRef", "HAS_OBSERVATION_REF"),
             ("PatientReport", "HAS_PATIENT_REPORT"),
+            ("ReminderRef", "HAS_REMINDER"),
         ):
             await graph.run(
                 f"MATCH (e:Episode {{id:$episode_id}}) "
                 f"OPTIONAL MATCH (e)-[:{relationship}]->(n:{label}) DETACH DELETE n",
                 episode_id=str(episode.id),
             )
+        await graph.run(
+            "MATCH (e:Episode {id:$episode_id}) "
+            "OPTIONAL MATCH (e)-[:HAS_REVIEW_CASE]->(c:WorkflowCase) "
+            "OPTIONAL MATCH (c)-[:HAS_REPLY]->(r:CaseReplyRef) "
+            "OPTIONAL MATCH (c)-[:HAS_DECISION]->(d:CaseDecision) "
+            "WITH collect(c)+collect(r)+collect(d) AS nodes "
+            "UNWIND nodes AS n DETACH DELETE n",
+            episode_id=str(episode.id),
+        )
         await graph.run(
             "MATCH (e:Episode {id:$episode_id}) "
             "OPTIONAL MATCH (e)<-[:FOR_EPISODE]-(c:CarePlan) "
@@ -242,6 +286,70 @@ async def project_episode_from_postgres(
                 happened_at=report.happened_at.isoformat() if report.happened_at else None,
                 happened_on=report.happened_on.isoformat() if report.happened_on else None,
                 reported_at=report.reported_at.isoformat(),
+            )
+        for case in cases:
+            await graph.run(
+                "MATCH (e:Episode {id:$episode_id}) MERGE (c:WorkflowCase {id:$id}) "
+                "SET c.case_type=$case_type, c.status=$status, c.created_at=$created_at, "
+                "c.updated_at=$updated_at, c.projection='agentic_health' "
+                "MERGE (e)-[:HAS_REVIEW_CASE]->(c)",
+                episode_id=str(episode.id),
+                id=str(case.id),
+                case_type=case.case_type,
+                status=case.status,
+                created_at=case.created_at.isoformat(),
+                updated_at=case.updated_at.isoformat(),
+            )
+            replies = list(
+                await session.scalars(
+                    select(WorkflowCaseReply)
+                    .where(WorkflowCaseReply.case_id == case.id)
+                    .order_by(WorkflowCaseReply.created_at)
+                )
+            )
+            for reply in replies:
+                await graph.run(
+                    "MATCH (c:WorkflowCase {id:$case_id}) "
+                    "MERGE (r:CaseReplyRef {id:$id}) "
+                    "SET r.client_message_id=$client_message_id, r.created_at=$created_at, "
+                    "r.projection='agentic_health' MERGE (c)-[:HAS_REPLY]->(r)",
+                    case_id=str(case.id),
+                    id=str(reply.id),
+                    client_message_id=reply.client_message_id,
+                    created_at=reply.created_at.isoformat(),
+                )
+            decisions = list(
+                await session.scalars(
+                    select(WorkflowCaseDecision)
+                    .where(WorkflowCaseDecision.case_id == case.id)
+                    .order_by(WorkflowCaseDecision.created_at)
+                )
+            )
+            for decision in decisions:
+                await graph.run(
+                    "MATCH (c:WorkflowCase {id:$case_id}) "
+                    "MERGE (d:CaseDecision {id:$id}) "
+                    "SET d.decision=$decision, d.created_at=$created_at, "
+                    "d.projection='agentic_health' MERGE (c)-[:HAS_DECISION]->(d)",
+                    case_id=str(case.id),
+                    id=str(decision.id),
+                    decision=decision.decision,
+                    created_at=decision.created_at.isoformat(),
+                )
+        for reminder in reminders:
+            await graph.run(
+                "MATCH (e:Episode {id:$episode_id}) "
+                "MERGE (r:ReminderRef {id:$id}) "
+                "SET r.status=$status, r.scheduled_at=$scheduled_at, r.sent_at=$sent_at, "
+                "r.projection='agentic_health' MERGE (e)-[:HAS_REMINDER]->(r) "
+                "WITH r MATCH (v:PlanVersion {id:$plan_version_id}) "
+                "MERGE (r)-[:FROM_PLAN_VERSION]->(v)",
+                episode_id=str(episode.id),
+                id=str(reminder.id),
+                status=reminder.status,
+                scheduled_at=reminder.scheduled_at.isoformat(),
+                sent_at=reminder.sent_at.isoformat() if reminder.sent_at else None,
+                plan_version_id=str(reminder.plan_version_id),
             )
     return {"episode_id": str(episode.id), "patient_id": str(patient.id)}
 
