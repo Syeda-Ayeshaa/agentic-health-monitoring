@@ -12,6 +12,7 @@ from redis.asyncio import Redis
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from app.clients.embeddings import EmbeddingClient
 from app.clients.llm import create_llm
 from app.clients.neo4j import create_neo4j_driver
 from app.clients.postgres import create_postgres_engine, create_session_factory
@@ -28,13 +29,21 @@ class Clients:
     neo4j: AsyncDriver | None = None
     llm: ChatGoogleGenerativeAI | None = None
     checkpointer: AsyncPostgresSaver | None = None
+    embeddings: EmbeddingClient | None = None
 
 
 @asynccontextmanager
 async def managed_clients(settings: Settings) -> AsyncIterator[Clients]:
     async with AsyncExitStack() as stack:
         http = await stack.enter_async_context(AsyncClient(timeout=30))
-        clients = Clients(http=http)
+        clients = Clients(
+            http=http,
+            embeddings=EmbeddingClient(
+                settings.embedding_model,
+                settings.embedding_dimensions,
+                settings.embedding_cache_dir,
+            ),
+        )
         if settings.redis_enabled:
             clients.redis = create_redis_client(settings)
             stack.push_async_callback(clients.redis.aclose)

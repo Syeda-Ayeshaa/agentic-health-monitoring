@@ -7,5 +7,6 @@ __pycache__/
 *.egg-info/
 logs/
 var/prescriptions/
+var/embeddings/
 .coverage
 htmlcov/

@@ -1,6 +1,6 @@
 # Development plan: patient digital twin and agentic follow-up
 
-Plan v6 - 2026-11-30 (Asia/Calcutta). Phases 0-6 and Phase 7 are verified for localhost fictional-data use. Phase 7 now creates recurring reminder schedules on approval of explicit clinician-confirmed instructions. Phase 8 is hybrid patient/episode discovery and source-grounded RAG; Phase 9 is dashboard integration. Remaining phases are 10-16.
+Plan v7 - 2026-11-30 (Asia/Calcutta). Phases 0-7 are verified for localhost fictional-data use. Phase 7's approval-triggered automatic reminders are complete. Phase 8 hybrid patient/episode search and RAG is implemented and its core HTTP flow is verified; its broader retrieval evaluation and safety matrix remain in progress. Phase 8 must pass its remaining gates before Phase 9 begins. Phases 9-16 remain as below.
 
 Requirements: [project_idea.md](project_idea.md). Evidence and sources: [research_notes.md](research_notes.md).
 Progress and resumption instructions: [memory.md](memory.md).
@@ -145,11 +145,15 @@ Prescription extraction may propose text in a draft; the clinician must explicit
 
 **Limits:** notification delivery remains simulated; no real messaging, appointment, or device connector is verified. Gemini upload extraction was unavailable during this verification due to outbound network failure. Authentication and consent APIs remain excluded by user direction; use localhost and fictional data only.
 
-## Phase 8 ? Hybrid patient/episode discovery, semantic RAG, and evidence summaries
+## Phase 8 ? Hybrid patient/episode discovery, semantic RAG, and evidence summaries ? IN PROGRESS
 
 **Goal:** let a clinician ask in natural language for relevant patients or episodes, inspect ranked matches, then retrieve a source-grounded timeline or evidence brief. RAG must support both population-level discovery and selected-episode investigation. It is a bounded search capability, not an unrestricted agent database connection.
 
 **Before implementation:** inspect the running Neo4j server version and supported vector-index procedures; decide embedding model, vector dimensions, storage fields, and whether embeddings run locally or through an approved provider. Add Neo4j vector and full-text indexes and a retrieval evaluation fixture. Names and identifiers are personal identifiers: search them with exact/fuzzy lexical fields, never as embedded semantic text. Keep existing PostgreSQL records authoritative; Neo4j stores rebuildable graph links and search projections. Do not create a separate vector database for the initial implementation.
+
+**Implemented and verified so far:** selected Neo4j 2026.10.2 `SEARCH` syntax and local FastEmbed CPU model `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions); created Neo4j vector/full-text indexes and source-linked summary projections; added identity-redacted deterministic patient/episode summaries, durable outbox-worker refresh and manual refresh API, hybrid semantic/full-text retrieval plus exact/fuzzy name matching, time-aware PostgreSQL evidence packs, source-cited episode questions, and pre-visit briefs. Live fictional-data HTTP tests against PostgreSQL and Neo4j verified symptom search, typo-name search, worker projection, explicit refresh, source-linked Q&A/evidence/pre-visit response, historical `as_of`/`known_by` exclusion, and rejection of timestamps without timezone offsets. Regression suite has 34 passing tests; Ruff, formatting, dependency check and Alembic current passed. See [Phase 8 report](phase_reports/phase-08.md).
+
+**Remaining before Phase 8 is complete:** add and run a labeled retrieval fixture that measures Recall@k/MRR against a lexical baseline; test multiple episodes per patient, ambiguous/no-match results, delayed/corrected observations, stale projection rebuild/recovery, duplicate refresh, prompt injection in source text, and cross-episode isolation; test dependency outage and embedding refresh retry. Current summaries are deterministic source-derived text, not GenAI-authored narratives, and do not yet explicitly disclose every planned gap/conflict/freshness field. The question endpoint is deterministic source matching with citations, not model-generated clinical advice. Keep these limits explicit in responses and UI.
 
 **Summary/index lifecycle:** create versioned episode and patient summaries after meaningful events: plan approval/revision, patient-reported start or symptom/barrier, observation ingestion/correction, forecast publication, clinician decision, and episode closure. Generate refresh work asynchronously through the existing outbox/worker, not inside the clinical write transaction. Each summary states the time window, what changed, supporting source IDs, relevant data coverage, missing/conflicting evidence, and current/stale status. Preserve revisions and model/prompt/embedding versions. GenAI may draft narrative text from bounded source records; backend validation checks cited source IDs and timestamps. A generated summary is a retrieval aid, not a new clinical fact or replacement for source data.
 
@@ -163,7 +167,7 @@ Store searchable narrative chunks and compact summary text with embeddings and s
 
 **Limits:** this phase is localhost and fictional-data only. The standing user instruction excludes authentication and consent APIs. Population-wide clinician search over real patient records must not be enabled until patient authorization, clinician panel/role scope, consent policy, and audit requirements are revisited and tested. No model may modify a care plan or initiate an action from a search result.
 
-**Exit:** relevant patients/episodes are findable by names/identifiers and symptom meaning through the appropriate search signal; episode selection returns time-aware, source-grounded evidence; summaries refresh idempotently and disclose staleness/gaps; dashboard-ready API tests pass; retrieval evaluation and limitations are reported.
+**Exit:** relevant patients/episodes are findable by names/identifiers and symptom meaning through the appropriate search signal; episode selection returns time-aware, source-grounded evidence; summaries refresh idempotently and disclose staleness/gaps; dashboard-ready API tests pass; retrieval evaluation and limitations are reported. Do not start Phase 9 until the remaining Phase 8 gates above are addressed and reported.
 
 ## Phase 9 ? Clinician search and dynamic dashboard integration
 

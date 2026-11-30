@@ -35,6 +35,7 @@ async def main() -> None:
                 graph_batch_size=settings.graph_outbox_batch_size,
                 poll_seconds=args.poll_seconds,
                 once=args.once,
+                embeddings=clients.embeddings,
             )
         finally:
             logging.getLogger(__name__).info("Workflow worker stopped")

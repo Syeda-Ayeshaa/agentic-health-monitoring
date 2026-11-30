@@ -7,6 +7,7 @@ from neo4j import AsyncDriver
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.clients.embeddings import EmbeddingClient
 from app.core.errors import AppError, ErrorCode
 from app.models.entities import (
     CarePlan,
@@ -355,7 +356,11 @@ async def project_episode_from_postgres(
 
 
 async def process_graph_outbox(
-    sessions: async_sessionmaker[AsyncSession], driver: AsyncDriver, database: str, limit: int = 100
+    sessions: async_sessionmaker[AsyncSession],
+    driver: AsyncDriver,
+    database: str,
+    limit: int = 100,
+    embeddings: EmbeddingClient | None = None,
 ) -> dict:
     await initialize_graph(driver, database)
     processed = 0
@@ -420,11 +425,27 @@ async def process_graph_outbox(
                             await project_episode_from_postgres(
                                 projection_session, driver, database, related_episode_id
                             )
+                            if embeddings is not None:
+                                from app.services.rag import refresh_patient_episode_summaries
+
+                                await refresh_patient_episode_summaries(
+                                    projection_session,
+                                    driver,
+                                    database,
+                                    embeddings,
+                                    related_episode_id,
+                                )
                 else:
                     async with sessions() as projection_session:
                         await project_episode_from_postgres(
                             projection_session, driver, database, episode_id
                         )
+                        if embeddings is not None:
+                            from app.services.rag import refresh_patient_episode_summaries
+
+                            await refresh_patient_episode_summaries(
+                                projection_session, driver, database, embeddings, episode_id
+                            )
                 async with sessions() as session:
                     async with session.begin():
                         event = await session.get(GraphOutboxEvent, event_id, with_for_update=True)
@@ -451,7 +472,10 @@ async def process_graph_outbox(
 
 
 async def rebuild_graph(
-    sessions: async_sessionmaker[AsyncSession], driver: AsyncDriver, database: str
+    sessions: async_sessionmaker[AsyncSession],
+    driver: AsyncDriver,
+    database: str,
+    embeddings: EmbeddingClient | None = None,
 ):
     await initialize_graph(driver, database)
     async with sessions() as session:
@@ -459,7 +483,7 @@ async def rebuild_graph(
         episode_ids = list(await session.scalars(select(Episode.id).order_by(Episode.created_at)))
     async with driver.session(database=database) as graph:
         await graph.run(
-            "MATCH (n) WHERE n.projection = $projection DETACH DELETE n",
+            "MATCH (n) WHERE n.projection = $projection AND NOT n:SearchSummary DETACH DELETE n",
             projection="agentic_health",
         )
         for patient in patient_rows:
@@ -473,6 +497,12 @@ async def rebuild_graph(
     for episode_id in episode_ids:
         async with sessions() as session:
             await project_episode_from_postgres(session, driver, database, episode_id)
+            if embeddings is not None:
+                from app.services.rag import refresh_patient_episode_summaries
+
+                await refresh_patient_episode_summaries(
+                    session, driver, database, embeddings, episode_id
+                )
     async with sessions() as session:
         async with session.begin():
             await session.execute(

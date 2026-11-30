@@ -51,6 +51,6 @@ Commands:
 The notification channel is a local simulator, not a real delivery provider. Reminder occurrences are one-shot and require an explicit due time; free-text plan schedules are never parsed into a schedule. Quiet-hour policy is supplied per scheduled occurrence. Authentication and consent APIs remain out of scope by user direction; use localhost and fictional data only. The clinician/reply author fields are references, not authenticated identities. Real notifications, recurring reminders, telehealth connectors, and clinical policy evaluation were not verified.
 
 
-## Scope clarification (2026-11-29)
+## Scope clarification and completion (2026-11-30)
 
-The user clarified that reminders must be created automatically from prescription-derived schedules after clinician approval. The live tests above cover the implemented manual one-shot scheduling API; they do not verify automatic schedule creation. Phase 7 is therefore reopened for this extension. See [development plan](../development_plan.md) for the new acceptance gate.
+The user clarified that recurring reminders should be created automatically from explicit prescription/plan schedule fields after clinician approval. That extension is implemented and verified as summarized in the development plan above: explicit structured schedule fields, approval-triggered idempotent activation, bounded 14-day expansion jobs, timezone/DST and quiet-hour handling, plan-version supersession, and clarification state for incomplete schedules. The earlier one-shot reminder API remains supported. Phase 7 is complete for local fictional-data use; delivery is still simulated, and free-text schedule interpretation remains intentionally unsupported.

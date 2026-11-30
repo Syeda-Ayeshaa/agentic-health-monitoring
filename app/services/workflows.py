@@ -728,6 +728,7 @@ async def run_worker(
     graph_batch_size: int = 100,
     poll_seconds: float = 1.0,
     once: bool = False,
+    embeddings=None,
 ) -> None:
     worker_id = str(uuid4())
     while True:
@@ -735,7 +736,7 @@ async def run_worker(
         if driver is not None:
             try:
                 graph_result = await process_graph_outbox(
-                    sessions, driver, neo4j_database, graph_batch_size
+                    sessions, driver, neo4j_database, graph_batch_size, embeddings
                 )
                 processed = processed or bool(graph_result["processed"] or graph_result["failed"])
             except Exception as exc:
