@@ -18,6 +18,7 @@ from app.models.entities import (
     Episode,
     GraphOutboxEvent,
 )
+from app.services.reminder_schedules import activate_version_schedules
 
 
 def _content_dict(content) -> dict:
@@ -232,10 +233,20 @@ async def approve_care_plan_version(
                 )
             previous.status = "superseded"
             previous.effective_until = effective_at
+            prior_versions_to_supersede = [previous]
+        else:
+            prior_versions_to_supersede = []
         version.status = "approved"
         version.approved_by = data.approved_by
         version.approved_at = now
         version.effective_at = effective_at
+        await activate_version_schedules(
+            session,
+            plan.episode_id,
+            version,
+            effective_at,
+            prior_versions_to_supersede,
+        )
         session.add(
             AuditEvent(
                 event_type="care_plan.version_approved",

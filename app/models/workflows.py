@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.models.care_plans import RecurringReminderSchedule
+
 
 class WorkflowCaseCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
@@ -125,6 +127,8 @@ class ReminderResponse(BaseModel):
     id: UUID
     episode_id: UUID
     plan_version_id: UUID
+    schedule_id: UUID | None
+    occurrence_key: str | None
     instruction_index: int
     instruction: str
     source_schedule: str
@@ -137,6 +141,22 @@ class ReminderResponse(BaseModel):
     idempotency_key: str
     created_at: datetime
     sent_at: datetime | None
+
+
+class ReminderScheduleResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    episode_id: UUID
+    plan_version_id: UUID
+    source_type: Literal["medication", "plan_reminder"]
+    source_index: int
+    instruction: str
+    source_schedule: str | None
+    schedule_spec: RecurringReminderSchedule | None
+    status: Literal["active", "needs_clarification", "ended", "cancelled"]
+    active_until: datetime | None
+    created_at: datetime
 
 
 class ReminderAcknowledgmentResponse(BaseModel):

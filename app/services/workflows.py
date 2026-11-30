@@ -1,8 +1,7 @@
 import asyncio
 import logging
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
@@ -21,6 +20,7 @@ from app.models.entities import (
     PatientReport,
     Reminder,
     ReminderAcknowledgment,
+    ReminderSchedule,
     WorkflowCase,
     WorkflowCaseDecision,
     WorkflowCaseReply,
@@ -34,6 +34,8 @@ from app.models.workflows import (
     WorkflowCaseReplyCreate,
 )
 from app.services.graph_projection import process_graph_outbox
+from app.services.reminder_schedules import expand_reminder_schedule
+from app.services.reminder_time import adjust_for_quiet_hours
 from app.services.workflow_graph import compile_case_workflow
 
 logger = logging.getLogger(__name__)
@@ -242,30 +244,12 @@ async def decide_case(
 
 
 def _quiet_adjusted_due(data: ReminderScheduleCreate) -> datetime:
-    zone = ZoneInfo(data.timezone)
-    due_local = data.due_at.astimezone(zone)
-    if data.quiet_hours_start is None:
-        return data.due_at.astimezone(UTC)
-    start = time.fromisoformat(data.quiet_hours_start)
-    end = time.fromisoformat(data.quiet_hours_end)
-    local_time = due_local.timetz().replace(tzinfo=None)
-    if start < end:
-        in_quiet = start <= local_time < end
-        target_date = due_local.date()
-    else:
-        in_quiet = local_time >= start or local_time < end
-        target_date = due_local.date() + (timedelta(days=1) if local_time >= start else timedelta())
-    if not in_quiet:
-        return data.due_at.astimezone(UTC)
-    naive_target = datetime.combine(target_date, end)
-    # A quiet-hour boundary can fall in a daylight-saving gap. Advance to the
-    # first valid local minute; an ambiguous boundary uses the earlier offset.
-    for minute in range(181):
-        candidate = naive_target + timedelta(minutes=minute)
-        aware = candidate.replace(tzinfo=zone, fold=0)
-        if aware.astimezone(UTC).astimezone(zone).replace(tzinfo=None) == candidate:
-            return aware.astimezone(UTC)
-    raise ValueError("Could not resolve quiet-hour boundary in timezone")
+    return adjust_for_quiet_hours(
+        data.due_at,
+        data.timezone,
+        data.quiet_hours_start,
+        data.quiet_hours_end,
+    )
 
 
 async def create_reminder(
@@ -374,6 +358,24 @@ async def list_episode_reminders(session: AsyncSession, episode_id: UUID) -> lis
             select(Reminder)
             .where(Reminder.episode_id == episode_id)
             .order_by(Reminder.scheduled_at)
+        )
+    )
+
+
+async def list_episode_reminder_schedules(
+    session: AsyncSession, episode_id: UUID
+) -> list[ReminderSchedule]:
+    if await session.scalar(select(Episode.id).where(Episode.id == episode_id)) is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
+    return list(
+        await session.scalars(
+            select(ReminderSchedule)
+            .where(ReminderSchedule.episode_id == episode_id)
+            .order_by(
+                ReminderSchedule.created_at,
+                ReminderSchedule.source_type,
+                ReminderSchedule.source_index,
+            )
         )
     )
 
@@ -693,6 +695,8 @@ async def process_one_workflow_job(
             await _run_case_resume(sessions, checkpointer, job["payload"])
         elif job["job_type"] == "reminder.deliver":
             await _run_reminder_delivery(sessions, UUID(job["payload"]["reminder_id"]))
+        elif job["job_type"] == "reminder.expand_schedule":
+            await expand_reminder_schedule(sessions, UUID(job["payload"]["schedule_id"]))
         else:
             raise ValueError("Unsupported workflow job type")
         await _complete_job(sessions, job["id"])

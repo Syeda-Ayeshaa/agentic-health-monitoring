@@ -49,17 +49,16 @@ async def _extract(llm: ChatGoogleGenerativeAI, data: bytes, media_type: str, se
             ) from exc
         if document.page_count > settings.prescription_max_pages:
             raise AppError(ErrorCode.DOCUMENT_UNSUPPORTED, "The PDF exceeds the page limit.", 413)
-        text_pages = [f"[Page {i + 1}]\n{page.get_text()}" for i, page in enumerate(document)]
-        if any(text.strip() for text in text_pages):
-            content[0]["text"] += "\n" + "\n".join(text_pages)
-        else:
-            content[0]["text"] += " This is a scanned PDF; inspect each page image."
-            content.extend(
-                _image_part(
-                    page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5)).tobytes("png"), "image/png"
+        for index, page in enumerate(document, start=1):
+            page_text = page.get_text().strip()
+            if page_text:
+                content.append({"type": "text", "text": f"[Page {index}]\n{page_text}"})
+            else:
+                content.append(
+                    {"type": "text", "text": f"[Page {index} is scanned; inspect its image.]"}
                 )
-                for page in document
-            )
+                page_png = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5)).tobytes("png")
+                content.append(_image_part(page_png, "image/png"))
     else:
         content.append(_image_part(data, media_type))
     response = await llm.ainvoke(

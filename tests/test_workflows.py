@@ -1,4 +1,4 @@
-from datetime import UTC
+from datetime import UTC, datetime, time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -6,7 +6,9 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 from pydantic import ValidationError
 
+from app.models.care_plans import CarePlanContent
 from app.models.workflows import ReminderScheduleCreate
+from app.services.reminder_time import resolve_local_datetime
 from app.services.workflow_graph import compile_case_workflow
 from app.services.workflows import _quiet_adjusted_due
 
@@ -62,6 +64,52 @@ def test_quiet_hours_adjust_one_shot_reminder_and_resolve_dst_gap():
     local_adjusted = gap_adjusted.astimezone(ZoneInfo("America/New_York"))
     assert local_adjusted.isoformat() == "2026-03-08T03:00:00-04:00"
     assert adjusted.tzinfo == UTC
+
+
+def test_approved_plan_schedule_requires_explicit_valid_local_times():
+    plan = CarePlanContent.model_validate(
+        {
+            "medications": [
+                {
+                    "medication_name": "Fictional medication",
+                    "schedule": "twice daily",
+                    "reminder_schedule": {
+                        "frequency": "daily",
+                        "local_times": ["08:00", "20:00"],
+                        "timezone": "Asia/Kolkata",
+                    },
+                }
+            ]
+        }
+    )
+    assert plan.medications[0].reminder_schedule.local_times == ["08:00", "20:00"]
+
+    for schedule in (
+        {"frequency": "daily", "local_times": ["morning"], "timezone": "UTC"},
+        {
+            "frequency": "daily",
+            "local_times": ["08:00"],
+            "timezone": "UTC",
+            "weekdays": [0],
+        },
+        {"frequency": "weekly", "local_times": ["08:00"], "timezone": "UTC"},
+        {
+            "frequency": "daily",
+            "local_times": ["08:00", "08:00"],
+            "timezone": "UTC",
+        },
+    ):
+        with pytest.raises(ValidationError):
+            CarePlanContent.model_validate(
+                {"medications": [{"medication_name": "Fictional", "reminder_schedule": schedule}]}
+            )
+
+
+def test_recurring_local_time_resolves_dst_gap_deterministically():
+    resolved = resolve_local_datetime(datetime(2026, 3, 8).date(), time(2, 30), "America/New_York")
+    assert resolved.astimezone(ZoneInfo("America/New_York")).isoformat() == (
+        "2026-03-08T03:00:00-04:00"
+    )
 
 
 @pytest.mark.asyncio

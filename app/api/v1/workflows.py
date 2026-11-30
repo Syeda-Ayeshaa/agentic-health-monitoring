@@ -10,6 +10,7 @@ from app.models.workflows import (
     ReminderAcknowledgmentResponse,
     ReminderResponse,
     ReminderScheduleCreate,
+    ReminderScheduleResponse,
     WorkflowCaseCreate,
     WorkflowCaseDecisionCreate,
     WorkflowCaseDecisionResponse,
@@ -24,6 +25,7 @@ from app.services.workflows import (
     create_reminder,
     decide_case,
     get_case,
+    list_episode_reminder_schedules,
     list_episode_reminders,
 )
 
@@ -154,6 +156,21 @@ async def read_episode_reminders(
     return [
         ReminderResponse.model_validate(item)
         for item in await list_episode_reminders(session, episode_id)
+    ]
+
+
+@episode_router.get(
+    "/{episode_id}/reminder-schedules",
+    response_model=list[ReminderScheduleResponse],
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_episode_reminder_schedules(
+    episode_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> list[ReminderScheduleResponse]:
+    return [
+        ReminderScheduleResponse.model_validate(item)
+        for item in await list_episode_reminder_schedules(session, episode_id)
     ]
 
 

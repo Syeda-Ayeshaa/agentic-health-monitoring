@@ -338,7 +338,8 @@ class WorkflowJob(Base):
     __tablename__ = "workflow_jobs"
     __table_args__ = (
         CheckConstraint(
-            "job_type IN ('case.start', 'case.resume', 'reminder.deliver')",
+            "job_type IN ('case.start', 'case.resume', 'reminder.deliver', "
+            "'reminder.expand_schedule')",
             name="ck_workflow_jobs_type",
         ),
         CheckConstraint(
@@ -401,6 +402,46 @@ class WorkflowCaseDecision(Base):
     )
 
 
+class ReminderSchedule(Base):
+    __tablename__ = "reminder_schedules"
+    __table_args__ = (
+        CheckConstraint(
+            "source_type IN ('medication', 'plan_reminder')", name="ck_reminder_schedule_source"
+        ),
+        CheckConstraint(
+            "status IN ('active', 'needs_clarification', 'ended', 'cancelled')",
+            name="ck_reminder_schedule_status",
+        ),
+        UniqueConstraint(
+            "plan_version_id", "source_type", "source_index", name="uq_plan_reminder_source"
+        ),
+        Index("ix_reminder_schedules_episode_status", "episode_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("episodes.id", ondelete="RESTRICT"), nullable=False
+    )
+    plan_version_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("care_plan_versions.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    source_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    source_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    instruction: Mapped[str] = mapped_column(String(500), nullable=False)
+    source_schedule: Mapped[str | None] = mapped_column(String(240))
+    schedule_spec: Mapped[dict | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    active_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Reminder(Base):
     __tablename__ = "reminders"
     __table_args__ = (
@@ -409,6 +450,7 @@ class Reminder(Base):
             name="ck_reminders_status",
         ),
         UniqueConstraint("idempotency_key", name="uq_reminders_idempotency_key"),
+        UniqueConstraint("schedule_id", "occurrence_key", name="uq_reminder_schedule_occurrence"),
         Index("ix_reminders_episode_due", "episode_id", "scheduled_at"),
     )
 
@@ -421,6 +463,10 @@ class Reminder(Base):
         ForeignKey("care_plan_versions.id", ondelete="RESTRICT"),
         nullable=False,
     )
+    schedule_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("reminder_schedules.id", ondelete="RESTRICT")
+    )
+    occurrence_key: Mapped[str | None] = mapped_column(String(32))
     instruction_index: Mapped[int] = mapped_column(Integer, nullable=False)
     instruction: Mapped[str] = mapped_column(String(500), nullable=False)
     source_schedule: Mapped[str] = mapped_column(String(240), nullable=False)

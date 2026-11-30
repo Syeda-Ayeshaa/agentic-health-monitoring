@@ -1,6 +1,6 @@
 # Development plan: patient digital twin and agentic follow-up
 
-Plan v4 ? 2026-11-29 (Asia/Calcutta). Phases 0?6 are verified for localhost fictional-data use; Phases 7?15 remain planned. This revision adds patient-record RAG as Phase 8, before the evidence agents.
+Plan v6 - 2026-11-30 (Asia/Calcutta). Phases 0-6 and Phase 7 are verified for localhost fictional-data use. Phase 7 now creates recurring reminder schedules on approval of explicit clinician-confirmed instructions. Phase 8 is hybrid patient/episode discovery and source-grounded RAG; Phase 9 is dashboard integration. Remaining phases are 10-16.
 
 Requirements: [project_idea.md](project_idea.md). Evidence and sources: [research_notes.md](research_notes.md).
 Progress and resumption instructions: [memory.md](memory.md).
@@ -37,14 +37,14 @@ Use a modular FastAPI application and separate worker processes from the same re
 | Document/artifact storage | Access-controlled files outside the web root, checksums and metadata in PostgreSQL. Local adapter initially; durable object-store adapter when deployment requires it. |
 | LangChain + hosted multimodal model | Draft extraction and bounded interpretation with typed output and source references. No authority to approve treatment or bypass service rules. |
 | LangGraph | Three roles sharing a durable case state: Evidence Investigator, Patient Follow-up Agent, Care Coordination Agent. Persisted waits and resumptions. |
-| Patient-record RAG | Time-aware graph/SQL retrieval of authorized evidence with source references for timeline Q&A and clinician evidence packs. Semantic retrieval is optional and gated by measured evaluation. |
+| Patient/episode discovery and RAG | Neo4j vector + full-text search, graph expansion, and PostgreSQL exact/source retrieval for ranked patient/episode discovery, time-aware evidence packs, and generated source-linked summaries. Names/IDs use lexical fields, not embeddings. |
 | Worker + scheduler | PostgreSQL-backed leased jobs, retries, due dates, outbox dispatch, and recovery. A checkpoint is not a timer or a work queue. |
 | PyTorch TCN / CatBoost | Separately versioned numerical forecasts; offline training and bounded inference execution outside the API event loop. |
 | Observability | JSON logs, Prometheus metrics, Grafana, Loki and Alloy; operational alerts and clinical case escalation remain separate. |
 
 **Proposed consistency design:** domain write + outbox event commit in one PostgreSQL transaction. Workers update the graph, enqueue notifications, and trigger assessments idempotently. Use stable operation IDs, per-aggregate versions, retry budgets, leases, reconciliation, and a dead-letter/review state. Avoid a PostgreSQL/Neo4j dual write in the HTTP request. This is an architectural recommendation, informed by [PostgreSQL](https://www.postgresql.org/docs/current/ddl-rowsecurity.html) and [Neo4j transaction behavior](https://neo4j.com/docs/python-manual/current/transactions/).
 
-Start without Redis, Kafka, an independent vector database, or unrestricted GraphRAG. Add infrastructure only when measured requirements justify it. Early phases use native/local or approved managed database services; Docker packaging stays at the end as requested.
+Use Neo4j as the initial vector index with its graph and full-text indexes; verify the installed server version and evaluate retrieval before adding infrastructure. Do not add an independent vector database, Redis, Kafka, or unrestricted GraphRAG without measured need. Early phases use native/local or approved managed database services; Docker packaging stays at the end as requested.
 
 ## Domain rules that every phase must preserve
 
@@ -131,33 +131,51 @@ The order/report/provenance separation is consistent with [FHIR MedicationReques
 
 **Limits:** projection is manually run until Phase 7 provides the shared durable worker; callers must not assume immediate graph freshness. The evidence list is capped at 100 observations and 100 reports; aggregate counts and summaries use all PostgreSQL rows. Device-specific units remain separate. Historical snapshots, treatment comparisons, configurable policies, and clinical interpretation are not implemented in this phase. No authentication/consent API was added; use localhost and fictional data only.
 
-**Exit:** verified for the local projection, twin, retry, and rebuild flow. Phase 7 adds automatic durable workers, cases, reminders, and human waits.
+**Exit:** verified for the local projection, twin, retry, and rebuild flow. Phase 7 now supplies automatic durable workers, cases, reminders, and human waits.
 
-## Phase 7 — Durable cases, reminders, workers, and human waits
+## Phase 7 ? Durable cases, reminders, workers, and human waits ? VERIFIED (localhost, fictional data)
 
-**Implement:** general PostgreSQL-backed scheduler/job runner, persisted due work, leases, heartbeat/recovery, idempotency ledger, bounded retries and dead-letter states. Add PostgreSQL LangGraph checkpoints with stable case thread IDs; asyncpg for application SQL and the checkpointer's supported PostgreSQL driver/pool are separate client concerns. Implement deterministic state transitions and approved reminder templates before LLM decisions. Version case state and handle concurrent events. Send through a notification adapter with a local simulator initially.
+**Implemented:** PostgreSQL-backed workflow jobs with leases, retries and recovery; durable LangGraph patient-reply waits; case/reply/decision APIs; manual one-shot reminder scheduling; approval-driven recurring schedules for clinician-entered or prescription-derived plans; local notification simulation; patient-report acknowledgments; and worker-driven outbox processing. Recurrence is explicit and typed (daily/weekly, local times, IANA timezone, optional weekdays/date bounds and quiet hours). Approval activates schedules in the same transaction and creates durable expansion jobs. The worker expands a bounded 14-day horizon, refreshes it, uses deterministic DST handling, avoids duplicate occurrences, and respects plan version effective times. If schedule semantics are absent or unresolved, it records `needs_clarification` and creates no automatic occurrence. See the [Phase 7 report](phase_reports/phase-07.md).
 
-**Planned APIs:** `POST /episodes/{id}/cases`; `GET /cases/{id}`; `POST /cases/{id}/replies`; `POST /cases/{id}/decisions`; `GET /episodes/{id}/reminders`; `POST /reminders/{id}/acknowledgments`.
+Prescription extraction may propose text in a draft; the clinician must explicitly confirm structured schedule fields before approval. Ambiguous free text such as "twice daily" never becomes guessed clock times. A new approved version changes future occurrences from its effective time while retaining prior deliveries and acknowledgments. Missing or unresolved schedule fields remain visible as `needs_clarification` and produce no automatic reminder.
 
-**Actual gate:** create a case, wait for a patient reply, terminate/restart the worker, reply over HTTP, and resume the same persisted thread. Exercise concurrent workers, duplicate replies, delayed delivery, DST/quiet-hour scheduling, plan changes while waiting, and retries after a send timeout. Verify acknowledgments remain reports and unanswered reminders stay unconfirmed. Use a short real timer for the live gate, controlled clocks for extensive scheduling tests. Consent-related behavior remains out of scope until the user authorizes a consent model/API.
+**Verification:** live PostgreSQL-backed API calls created a fictional patient, episode and care-plan draft; confirmed zero schedules before approval; approved an explicit daily schedule; and read back one active schedule. The durable expansion job created one scheduled occurrence; the worker moved it to `sent`; acknowledgment persisted a `PatientReport` and moved it to `acknowledged`. The API readiness endpoint reported PostgreSQL and Neo4j healthy. Migration `c4a9e71d3f20` is head and `alembic check` found no drift. Regression: 32 passed; Ruff, format, pip check passed. Timezone/DST behavior has unit coverage. See [Phase 7 report](phase_reports/phase-07.md).
 
-**Exit:** waits survive process death, due work resumes, and no duplicate external action occurs in the retry fixtures. A provider with no idempotency/status lookup leaves an unknown outcome for reconciliation, not blind retry. This design follows [LangGraph fault-tolerance guidance](https://docs.langchain.com/oss/python/langgraph/fault-tolerance).
+**External provider boundary:** a live upload/extraction attempt returned `PROVIDER_UNAVAILABLE` because this environment could not connect to `generativelanguage.googleapis.com:443`. Therefore this run did not re-verify the external Gemini upload path or the exact upload-to-approval sequence. The approval and reminder path was verified through an API-created clinician plan, which uses the same approval/schedule activation service. Gemini extraction remains separately verified in the earlier Phase 4 report.
 
-## Phase 8 — Source-grounded patient-record RAG and evidence packs
+**Limits:** notification delivery remains simulated; no real messaging, appointment, or device connector is verified. Gemini upload extraction was unavailable during this verification due to outbound network failure. Authentication and consent APIs remain excluded by user direction; use localhost and fictional data only.
 
-**Why this phase exists:** the updated project idea adds two clinician-facing RAG features: time-aware patient timeline Q&A and source-linked case/pre-visit briefs. Build and evaluate this retrieval foundation before agents depend on it.
+## Phase 8 ? Hybrid patient/episode discovery, semantic RAG, and evidence summaries
 
-**Implement:** retrieve candidate patient, episode, applicable plan version, case, and evidence relationships from Neo4j, then fetch authoritative narrative records and exact observations/forecasts from PostgreSQL by source ID. Add bounded retrieval for prescription excerpts, patient replies, clinician decisions, and notes with patient/episode/time/effective-version filters. Preserve `event_time`, `received_at`, assessment cutoff, source ID, and provenance in every evidence item. Answers must cite returned source IDs and distinguish observed, patient-reported, inferred, forecast, and clinician-approved content. For historical questions, enforce the requested “known by” cutoff; for current questions, use the effective plan version. Missing/conflicting evidence returns an explicit gap, not a guessed answer.
+**Goal:** let a clinician ask in natural language for relevant patients or episodes, inspect ranked matches, then retrieve a source-grounded timeline or evidence brief. RAG must support both population-level discovery and selected-episode investigation. It is a bounded search capability, not an unrestricted agent database connection.
 
-Use deterministic graph traversal and exact SQL retrieval for relationships, measurements, and forecasts. Add semantic retrieval only for narrative text if a measured retrieval evaluation shows it helps; do not add a separate vector database or unrestricted GraphRAG by default. Keep retrieval patient/episode scoped and pass only authorized, relevant source excerpts to Gemini. RAG drafts evidence; it cannot approve plans, make clinical decisions, or trigger actions.
+**Before implementation:** inspect the running Neo4j server version and supported vector-index procedures; decide embedding model, vector dimensions, storage fields, and whether embeddings run locally or through an approved provider. Add Neo4j vector and full-text indexes and a retrieval evaluation fixture. Names and identifiers are personal identifiers: search them with exact/fuzzy lexical fields, never as embedded semantic text. Keep existing PostgreSQL records authoritative; Neo4j stores rebuildable graph links and search projections. Do not create a separate vector database for the initial implementation.
 
-**Planned APIs:** `POST /episodes/{id}/questions` (timeline Q&A); `GET /cases/{id}/evidence-pack`; `GET /episodes/{id}/pre-visit-brief`. Refine contracts before implementation; these routes must return source references and retrieval metadata.
+**Summary/index lifecycle:** create versioned episode and patient summaries after meaningful events: plan approval/revision, patient-reported start or symptom/barrier, observation ingestion/correction, forecast publication, clinician decision, and episode closure. Generate refresh work asynchronously through the existing outbox/worker, not inside the clinical write transaction. Each summary states the time window, what changed, supporting source IDs, relevant data coverage, missing/conflicting evidence, and current/stale status. Preserve revisions and model/prompt/embedding versions. GenAI may draft narrative text from bounded source records; backend validation checks cited source IDs and timestamps. A generated summary is a retrieval aid, not a new clinical fact or replacement for source data.
 
-**Actual gate:** seed fictional cases with multiple plan versions, late-arriving readings, conflicting patient reports, forecast outputs, and clinician decisions. Through live HTTP, ask current-plan, historical-plan, “what was known then?”, and “what changed?” questions; verify each factual claim maps to a returned source and respects time cutoffs. Test patient/episode scope isolation, missing evidence, conflicting evidence, prompt injection in source text, stale graph projection, database failure, and provider outage. Evaluate retrieval coverage and source attribution on a small labeled question set before adding embeddings; compare semantic search against the deterministic baseline if introduced.
+Store searchable narrative chunks and compact summary text with embeddings and source-reference metadata in Neo4j, linked to Patient, Episode, PlanVersion, WorkflowCase, and source-reference nodes. Avoid names, external patient identifiers, and unnecessary direct identifiers in vectors or chunks. Use full-text indexes for lexical phrases and vector indexes for semantic similarity. Confirm index capabilities against the installed Neo4j version before choosing syntax. Keep exact measurements, original source text, and operational state in PostgreSQL.
 
-**Exit:** timeline answers and evidence packs are source-linked, cutoff-aware, scope-checked, and explicit about missing/conflicting evidence. No unsupported claim or RAG output can mutate a care plan or execute an action. Record retrieval evaluation and failure cases in the phase report.
+**Hybrid query flow:** Gemini may convert a doctor?s natural-language request into a validated search intent (name/identifier, symptom concepts, time range, optional observation criteria); it must not generate executable Cypher or SQL. Run exact/fuzzy name and identifier lookup in structured fields, semantic retrieval over narrative chunks, lexical full-text retrieval, SQL filters for exact dates/values, and Neo4j traversal to connect candidates to episodes, plans, reports, and decisions. Merge/rank candidate lists using an evaluated fusion method. Fetch source records from PostgreSQL, apply episode and ?known by? time cutoffs, and return a short patient/episode result list with match reasons, timestamps, freshness, and source references. Ask for clarification when multiple patients or episodes are plausible. After clinician selection, return the selected episode?s evidence packet/timeline; do not dump every candidate?s full chart into the model context.
 
-## Phase 9 — Reproducible research pipeline and baseline forecasts
+**Planned APIs:** `POST /api/v1/clinician/search` for ranked patient/episode discovery; `POST /api/v1/episodes/{id}/questions` for timeline Q&A; `GET /api/v1/cases/{id}/evidence-pack`; `GET /api/v1/episodes/{id}/pre-visit-brief`; and internal/admin worker operations to refresh/reconcile summary and embedding projections. Final schemas are defined before coding. Responses are structured for a clinician dashboard and include stable patient/episode IDs, brief match rationale, evidence references, index/projection freshness, and explicit gaps/conflicts.
+
+**Evaluation and safety gate:** use fictional multi-patient episodes with paraphrased symptoms, exact-name and typo/name searches, multiple episodes per patient, overlapping treatment, conflicting reports, delayed measurements, correction, stale graph state, no match, and ambiguous matches. Measure Recall@k/MRR for patient and episode retrieval, source-reference correctness, cutoff correctness, stale-index recovery, latency, and hallucinated unsupported claims on a labeled question set. Test prompt injection inside source narrative, cross-episode isolation, DB/provider outage, embedding refresh/retry, duplicate event handling, and deletion/rebuild behavior. Compare hybrid search against lexical/structured baseline. Verify every generated summary claim resolves to a persisted source; fail closed on missing source IDs. Live HTTP tests must prove a search result can be selected and expanded into its evidence packet.
+
+**Limits:** this phase is localhost and fictional-data only. The standing user instruction excludes authentication and consent APIs. Population-wide clinician search over real patient records must not be enabled until patient authorization, clinician panel/role scope, consent policy, and audit requirements are revisited and tested. No model may modify a care plan or initiate an action from a search result.
+
+**Exit:** relevant patients/episodes are findable by names/identifiers and symptom meaning through the appropriate search signal; episode selection returns time-aware, source-grounded evidence; summaries refresh idempotently and disclose staleness/gaps; dashboard-ready API tests pass; retrieval evaluation and limitations are reported.
+
+## Phase 9 ? Clinician search and dynamic dashboard integration
+
+**Goal:** let the clinician use Phase 8 discovery directly in the product UI: enter a natural-language or name/identifier search, inspect ranked patient/episode matches, choose an episode, and have the dashboard load its current twin, timeline, evidence brief, unresolved work, and forecast status.
+
+**Implement:** first inspect whether a frontend exists and its integration contract. If none exists in this repository, add a small local clinician dashboard as a separate frontend module or record the required source/repository as a blocker rather than claiming API output is a dynamic dashboard. Add search state, candidate result cards with match rationale and timestamps, ambiguity selection, episode context panel, source-linked timeline/evidence view, loading/empty/error/stale-index states, and refresh after new events. Avoid presenting generated summaries as original source records. Keep the selected patient/episode visible so the clinician can verify context.
+
+**Actual gate:** browser/API end-to-end tests with fictional data: search by exact name, a symptom paraphrase, and combined time/measurement criteria; verify results contain the correct patient/episode, select a result, load its source-linked timeline, and see updates after a new report or observation. Test ambiguous names, no results, stale projection, API outage, keyboard/accessibility basics, and ensure changing selection cannot retain the prior patient's evidence in the view.
+
+**Exit:** the clinician can discover and select the right fictional patient/episode and see the matching evidence in the UI; API and dashboard selection remain scoped, source-linked, and visibly fresh/stale. This is a local demonstration, not a clinical deployment.
+
+## Phase 10 — Reproducible research pipeline and baseline forecasts
 
 **Implement:** authorized release manifests and checksums, immutable raw data outside Git, schema/unit audit, feature pipeline, patient/study partitions, window eligibility, and small reproducible training/evaluation commands. Add optional research dependencies (`numpy`, `pandas`/`pyarrow`, `scikit-learn`) at this phase, not during planning. Implement latest-value and recent-trend glucose baselines plus last-valid-week TIR baseline. Add a restricted forecast request/retrieval API; clients cannot select arbitrary filesystem model paths.
 
@@ -171,7 +189,7 @@ Use deterministic graph traversal and exact SQL retrieval for relationships, mea
 
 **Exit:** defensible sample sizes, coverage/exclusion reports, split manifests, baseline results, and numerical model-promotion thresholds frozen before final test evaluation. Without enough eligible weeks, weekly training stays blocked rather than inventing targets.
 
-## Phase 10 — Train, evaluate, and serve the TCN
+## Phase 11 — Train, evaluate, and serve the TCN
 
 **Implement:** optional PyTorch dependency, causal dilated temporal model with an adequate receptive field, masked/missingness-aware inputs, and separate 30/60-minute outputs. Use frozen preprocessing, training-only scaling, validation-based early stopping, seeds, artifact hashes, and a model card. Start with a small CPU prototype; choose accelerators only after profiling. Add calibrated intervals only if supported by a held-out calibration protocol; otherwise return no invented confidence percentage.
 
@@ -179,7 +197,7 @@ Use deterministic graph traversal and exact SQL retrieval for relationships, mea
 
 **Exit:** the pre-registered research gate passes against identical-window baselines, offline/API outputs agree within declared numeric tolerance, and p95 latency fits a recorded environment/load budget. If performance fails, keep the model unpromoted and return to experiments within this phase. No silent promotion to preserve the schedule. [TCN research](https://arxiv.org/abs/1803.01271) motivates the architecture, not assumed success.
 
-## Phase 11 — Train, evaluate, and serve weekly CatBoost
+## Phase 12 — Train, evaluate, and serve weekly CatBoost
 
 **Implement:** past-week summaries, feature coverage, available demographics, and stable categorical delivery/device fields. Preserve an explicit unknown category and avoid treating unavailable characteristics as verified facts. Train regression for next-week observed TIR with a clear 0–1 internal and 0–100 display contract. Decide bounded-output transformation or clipping on validation data and document it. Save feature order, transforms, range version, target definition, split manifest, and model card.
 
@@ -187,7 +205,7 @@ Use deterministic graph traversal and exact SQL retrieval for relationships, mea
 
 **Exit:** the frozen weekly research gate passes, outputs are bounded and distinguish observed from predicted TIR, and inference latency is measured. If only one cohort/device setting is supported, state that limit. [CatBoost documentation](https://catboost.ai/docs/en/concepts/faq) informs consistent categorical preprocessing.
 
-## Phase 12 — Evidence Investigator and Patient Follow-up Agent
+## Phase 13 — Evidence Investigator and Patient Follow-up Agent
 
 **Implement:** the first two LLM-assisted roles on the durable case. Investigator retrieves authorized source-linked evidence and proposes one useful missing fact. Follow-up selects an approved question, records original replies, and produces typed interpretations with uncertainty. Reuse deterministic action guards, turn limits, retry/cost budgets, template policies, and human review. Store prompt/model versions, evidence IDs, reasons, and execution metadata in an access-controlled decision record; operational logs exclude patient text. Do not store hidden model reasoning.
 
@@ -197,7 +215,7 @@ Use deterministic graph traversal and exact SQL retrieval for relationships, mea
 
 **Exit:** clinician summary distinguishes observations, patient words, and interpretations; unsupported claims cannot activate actions; urgent-symptom handling follows the configured clinician policy. No medical thresholds are invented by the agents.
 
-## Phase 13 — Care coordination and appointment recovery
+## Phase 14 — Care coordination and appointment recovery
 
 **Implement:** the third role uses approved actions, prerequisite status, patient availability/timezone, and appointment adapter results. Add offer expiry, slot holds where supported, acceptance versioning, cancellation and reschedule policy, and reconciliation. Use transactional local reservations plus provider idempotency/status checks; handle races with the external booking system. Track offer, booked, attended, and reviewed independently. Lab delay blocks booking only when the approved plan makes it a prerequisite.
 
@@ -207,9 +225,9 @@ Use deterministic graph traversal and exact SQL retrieval for relationships, mea
 
 **Exit:** no double booking in acceptance fixtures, no premature cancellation, explicit blocked/unknown states, and completed follow-through evidence. If the provider lacks atomic reschedule/holds, document and test the compensation policy; the LLM cannot choose it ad hoc.
 
-## Phase 14 — Integrated episode acceptance and operational readiness
+## Phase 15 — Integrated episode acceptance and operational readiness
 
-**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model registry/promotion and rollback controls, observed forecast outcomes once horizons mature, drift/coverage reporting, policy-based review routing, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 15.
+**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model registry/promotion and rollback controls, observed forecast outcomes once horizons mature, drift/coverage reporting, policy-based review routing, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 16.
 
 **Planned APIs:** extend `GET /episodes/{id}/twin` and review summaries with forecast source/version/status; authorized model-registry and operations endpoints only. Do not expose research training to patient-facing callers.
 
@@ -219,11 +237,11 @@ Use deterministic graph traversal and exact SQL retrieval for relationships, mea
 
 **Exit:** complete HTTP/database/worker evidence, regression tests green, model results separated from workflow correctness, and clinician usefulness evaluation explicitly pending unless actually performed. No supervised clinical pilot is inferred from a software demonstration.
 
-## Phase 15 — Docker packaging and clean-machine verification
+## Phase 16 — Docker packaging and clean-machine verification
 
 **Implement last:** pinned, non-root API/worker images; Compose profiles for PostgreSQL, Neo4j, API, worker/scheduler, Prometheus, Grafana, Loki, and Alloy; migrations as a controlled one-shot step; named volumes, private service networks, health checks, restart behavior, secrets injection, backup/restore and startup/shutdown instructions. Optional CPU inference/training profiles keep heavy research dependencies separate. Add an artifact store service only if the chosen adapter needs one. Use compatible explicitly selected service versions, not floating `latest` tags.
 
-**Actual gate:** build from a clean checkout, start via documented commands, migrate once, execute Phase 14 through exposed HTTP endpoints, verify dashboards/logs, restart containers and inspect persistent state. Test secrets exclusion, database ports not publicly exposed by default, graceful drain, backup/restore, projection rebuild, and an application/model rollback. Run the final regression suite against the containerized stack.
+**Actual gate:** build from a clean checkout, start via documented commands, migrate once, execute Phase 15 through exposed HTTP endpoints, verify dashboards/logs, restart containers and inspect persistent state. Test secrets exclusion, database ports not publicly exposed by default, graceful drain, backup/restore, projection rebuild, and an application/model rollback. Run the final regression suite against the containerized stack.
 
 **Exit:** another developer can reproduce the demonstration without hidden native dependencies. Distinguish local Compose readiness from production hosting, compliance, and clinical release.
 
@@ -257,8 +275,8 @@ Use a separate terminal for `curl.exe -i http://127.0.0.1:8000/api/v1/health` an
 | Multimodal provider, file support, evidence anchoring and permitted data handling | Phase 4 |
 | CGM/device ingestion contract, units, timestamp quality and source completeness semantics | Phase 5 |
 | Notification consent, quiet hours, expected reply deadlines and escalation ownership | Phase 7 |
-| Appointment/lab API contracts, sandbox access, idempotency and reschedule guarantees | Phase 13 |
+| Appointment/lab API contracts, sandbox access, idempotency and reschedule guarantees | Phase 14 |
 | Dataset access, release manifest, eligible windows, coverage rules, compute and promotion criteria | Phases 0 feasibility and 9–11 execution |
 | Intended deployment jurisdiction, retention, hosting controls and any clinical evaluation protocol | Before real patient data or clinical release |
 
-No calendar estimates are committed yet: integration access, eligible research data, and measured model performance determine the critical path. The first runnable full care-workflow milestone is Phase 13; the integrated research-forecast demonstration is Phase 14; reproducible Docker delivery is Phase 15.
+No calendar estimates are committed yet: integration access, eligible research data, and measured model performance determine the critical path. The first runnable full care-workflow milestone is Phase 14; the integrated research-forecast demonstration is Phase 15; reproducible Docker delivery is Phase 16.

@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -86,6 +87,71 @@ def test_extraction_marks_corrupt_pdfs_as_unsupported(tmp_path: Path):
     with pytest.raises(AppError) as err:
         asyncio.run(_extract(None, b"%PDF-invalid", "application/pdf", Settings(_env_file=None)))
     assert err.value.code == ErrorCode.DOCUMENT_UNSUPPORTED
+
+
+@pytest.mark.asyncio
+async def test_text_pdf_is_extracted_locally_before_gemini_receives_it():
+    import base64
+
+    import pymupdf
+
+    from app.services.prescriptions import _extract
+
+    source = pymupdf.open()
+    page = source.new_page()
+    page.insert_text((72, 72), "Fictional medicine 5 mg")
+    pdf_bytes = source.tobytes()
+
+    class CaptureLLM:
+        messages = None
+
+        async def ainvoke(self, messages):
+            self.messages = messages
+            return SimpleNamespace(content="{}")
+
+    llm = CaptureLLM()
+    await _extract(llm, pdf_bytes, "application/pdf", Settings(_env_file=None))
+
+    content = llm.messages[1]["content"]
+    assert all(part["type"] == "text" for part in content)
+    provider_text = "\n".join(part["text"] for part in content)
+    assert "Fictional medicine 5 mg" in provider_text
+    assert "application/pdf" not in provider_text
+    assert base64.b64encode(pdf_bytes).decode("ascii") not in provider_text
+
+
+@pytest.mark.asyncio
+async def test_scanned_pdf_sends_individual_png_page_not_pdf_file():
+    import base64
+
+    import pymupdf
+
+    from app.services.prescriptions import _extract
+
+    source = pymupdf.open()
+    source.new_page()
+    pdf_bytes = source.tobytes()
+
+    class CaptureLLM:
+        messages = None
+
+        async def ainvoke(self, messages):
+            self.messages = messages
+            return SimpleNamespace(content="{}")
+
+    llm = CaptureLLM()
+    await _extract(llm, pdf_bytes, "application/pdf", Settings(_env_file=None))
+
+    content = llm.messages[1]["content"]
+    assert len(content) == 3
+    assert "scanned" in content[1]["text"]
+    image_part = content[2]
+    assert image_part["type"] == "image_url"
+    data_url = image_part["image_url"]["url"]
+    assert data_url.startswith("data:image/png;base64,")
+    rendered_page = base64.b64decode(data_url.partition(",")[2])
+    assert rendered_page.startswith(b"\x89PNG\r\n\x1a\n")
+    assert rendered_page != pdf_bytes
 
 
 def test_extraction_prompt_treats_document_as_untrusted_and_forbids_inference():

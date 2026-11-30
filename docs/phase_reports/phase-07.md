@@ -1,7 +1,7 @@
 # Phase 7 — Durable cases, reminders, workers, and human waits
 
-Date: 2026-11-29 (Asia/Calcutta)  
-Status: VERIFIED for localhost and fictional data.
+Date: 2026-11-30 (Asia/Calcutta)  
+Status: VERIFIED for localhost and fictional data; reminder schedule activation is automatic after clinician approval.
 
 ## Implemented
 
@@ -49,3 +49,8 @@ Commands:
 ## Limits
 
 The notification channel is a local simulator, not a real delivery provider. Reminder occurrences are one-shot and require an explicit due time; free-text plan schedules are never parsed into a schedule. Quiet-hour policy is supplied per scheduled occurrence. Authentication and consent APIs remain out of scope by user direction; use localhost and fictional data only. The clinician/reply author fields are references, not authenticated identities. Real notifications, recurring reminders, telehealth connectors, and clinical policy evaluation were not verified.
+
+
+## Scope clarification (2026-11-29)
+
+The user clarified that reminders must be created automatically from prescription-derived schedules after clinician approval. The live tests above cover the implemented manual one-shot scheduling API; they do not verify automatic schedule creation. Phase 7 is therefore reopened for this extension. See [development plan](../development_plan.md) for the new acceptance gate.
