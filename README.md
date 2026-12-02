@@ -1,6 +1,12 @@
 # Agentic Health Monitoring
 
-Python 3.11+ / FastAPI foundation for LangChain and LangGraph, PostgreSQL, and Neo4j.
+Python 3.11+ / FastAPI backend for patient episodes, care plans, observations,
+durable reminders, and patient/episode search using PostgreSQL and Neo4j.
+
+Read [docs/tracker.md](docs/tracker.md) for the single current roadmap, progress,
+blockers, and next implementation steps. [Product requirements](docs/project_idea.md),
+[dated research](docs/research_notes.md), and [historical verification reports](docs/phase_reports/)
+provide supporting detail; they do not maintain parallel progress checklists.
 
 ## Local development (PowerShell)
 
@@ -20,10 +26,11 @@ app/
   api/dependencies.py # Inject shared clients and per-request DB sessions
   clients/            # PostgreSQL, Neo4j, HTTP and optional LLM clients
   core/               # Logging, metrics, middleware and error handlers
-  models/             # API schemas and future database models
+  models/             # API schemas and SQLAlchemy entities
   services/
-    agents/prompts.py  # Agent prompts; graph implementations go here
-    ml_models/        # Model loading and inference
+    agents/prompts.py  # Shared agent and extraction prompts
+    workflow_graph.py # Durable patient-reply wait
+    ml_models/        # Placeholder for future forecast models
   main.py             # App factory and startup/shutdown lifecycle
   settings.py         # Environment configuration
 .env                  # Local configuration, ignored by Git
@@ -120,5 +127,6 @@ message. Validation errors omit submitted values.
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-`requirements.lock.txt` records the installed environment after setup. To recreate
-the dependency versions, install it before installing this package with `--no-deps`.
+`requirements.lock.txt` is a historical environment snapshot and includes an editable
+Git dependency pinned to an older checkout. Prefer the local install above; regenerate
+the snapshot without that editable entry before using it for a reproducible installation.

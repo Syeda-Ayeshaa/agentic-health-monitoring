@@ -1,7 +1,10 @@
 # Phase 2 — Observation ingestion foundation
 
+> Historical verification evidence for the dated scope below. Current status, remaining work,
+> and phase numbering are maintained only in [the project tracker](../tracker.md).
+
 Date: 2026-11-28 (Asia/Calcutta)  
-Status: **VERIFIED** for the user-agreed observation-ingestion foundation. This was pulled forward from the original Phase 4 scope at the user's request; the original Phase 2 care-plan workflow remains unimplemented. See the sequencing note in [development_plan.md](../development_plan.md).
+Status: **VERIFIED** for the user-agreed observation-ingestion foundation. This was pulled forward from the original Phase 4 scope at the user's request; the original Phase 2 care-plan workflow remains unimplemented. See the sequencing note in [project tracker](../tracker.md).
 
 ## Implemented
 

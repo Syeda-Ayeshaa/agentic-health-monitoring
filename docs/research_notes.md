@@ -3,6 +3,11 @@
 Researched: 2026-11-28 (Asia/Calcutta). Scope: architecture and evaluation planning, not implementation.
 The project requirements come from [project_idea.md](project_idea.md). Recommendations below are design proposals, not implemented capabilities or established clinical validation.
 
+Documentation reconciled: 2026-12-02. External sources were not rechecked in this review;
+release counts and access descriptions below are dated research observations.
+Current implementation, provider choice, open decisions and blockers are tracked only
+in [tracker.md](tracker.md). These notes are not a second progress ledger.
+
 ## 1. Dataset feasibility and important limitations
 
 The MetaboNet paper reports 3,135 subjects and 1,228 overlapping CGM/insulin patient-years overall; the earlier paper table/research note records 1,895 subjects and 867.4 years for a public-subset scope. The official MetaboNet about page now describes a public tier of 1,500 patient-years. Treat these as release/scope-specific aggregates, not our eligible training sample; reconcile against a versioned manifest before planning. The current data page describes five-minute rows and fields including CGM, insulin/basal/bolus and carbs, but feature availability varies by study. The site requires an account to access the data, and its data-dictionary page did not expose readable content in the current check. Exact units, timestamp semantics, zero-versus-missing behavior, and consecutive-week coverage remain unverified until an authorized sample is available. The paper benchmarks glucose prediction; it does not validate our proposed weekly CatBoost model or the complete care workflow.
@@ -59,11 +64,10 @@ The [TCN paper](https://arxiv.org/abs/1803.01271) supports temporal convolution 
 
 **Recommendation:** Prometheus for metrics, Alloy to ship JSON logs into Loki, Grafana for viewing both. Never use patient, episode, message, or request IDs as metric labels. Protect clinical audit events separately from operational logs. Add queue delay, overdue work, projection lag, provider errors, model abstentions, and prediction latency incrementally. Operational alert delivery and clinical escalation are separate workflows.
 
-## 8. Explicitly unresolved
+## 8. Research follow-up
 
-- Exact dataset releases, licenses, participant overlaps, usable weeks, and categorical feature coverage.
-- Existing telehealth identity, appointment, laboratory, consent, and notification API contracts.
-- Provider choice is now NVIDIA's hosted Mistral model (user decision after this research); supported prescription file workflows, source-localization capability, and data handling terms still need verification. Text/tool connection evidence is in [the migration report](phase_reports/nvidia-client-migration.md).
-- Clinician-approved review thresholds, timing, question templates, and response expectations.
-- Target jurisdiction, deployment policies, retention, and whether a supervised clinical pilot is intended.
-- Research compute budget and model promotion thresholds. No training or clinical outcome claims exist yet.
+Consult the [tracker's blockers](tracker.md#standing-constraints-and-blockers) before
+acting on these recommendations. NVIDIA was an earlier provider experiment, documented
+in the [historical migration report](phase_reports/nvidia-client-migration.md); current
+runtime code uses Gemini. Dataset manifests, dictionary/units, participant overlap and
+coverage still need an actual authorized data audit before forecasting research.

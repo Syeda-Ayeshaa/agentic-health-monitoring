@@ -2,6 +2,10 @@
 
 **Project specification**
 
+This document describes the intended product. Implementation status, remaining work,
+and acceptance gates are maintained only in [tracker.md](tracker.md). References to
+the existing telehealth app describe integration context; its source is not in this repository.
+
 The existing telehealth app already connects patients and clinicians through consultations, prescriptions, health records, and appointments. This project extends care into the days and weeks between those appointments. It links the clinician’s approved plan to what the patient reports, what devices record, what two predictive models estimate, and what the care team does next.
 
 The central question is **“Since the patient actually started the treatment, what changed, how reliable is the evidence, and which next step is still outstanding?”** The service keeps the patient’s account, measurements, and the care team’s decisions together across visits. The patient gets reminders, relevant questions, and help with approved follow-up. The clinician gets one case with the evidence and any unresolved issues.

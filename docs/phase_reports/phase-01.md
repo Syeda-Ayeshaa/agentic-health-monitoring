@@ -1,5 +1,8 @@
 # Phase 1 — PostgreSQL patient and episode foundation
 
+> Historical verification evidence for the dated scope below. Current status, remaining work,
+> and phase numbering are maintained only in [the project tracker](../tracker.md).
+
 Date: 2026-11-28 (Asia/Calcutta)  
 Status: **VERIFIED** for the user-directed local development scope.  
 Scope: patient and episode persistence plus basic write audit. As requested, no authentication, user/tenant/assignment tables, consent API, or consent table were added.

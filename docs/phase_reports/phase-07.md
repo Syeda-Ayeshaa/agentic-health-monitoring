@@ -1,5 +1,8 @@
 # Phase 7 — Durable cases, reminders, workers, and human waits
 
+> Historical verification evidence for the dated scope below. Current status, remaining work,
+> and phase numbering are maintained only in [the project tracker](../tracker.md).
+
 Date: 2026-11-30 (Asia/Calcutta)  
 Status: VERIFIED for localhost and fictional data; reminder schedule activation is automatic after clinician approval.
 
@@ -46,11 +49,29 @@ Commands:
 .\.venv\Scripts\python.exe -m alembic check
 ```
 
-## Limits
+## Initial acceptance boundary
 
-The notification channel is a local simulator, not a real delivery provider. Reminder occurrences are one-shot and require an explicit due time; free-text plan schedules are never parsed into a schedule. Quiet-hour policy is supplied per scheduled occurrence. Authentication and consent APIs remain out of scope by user direction; use localhost and fictional data only. The clinician/reply author fields are references, not authenticated identities. Real notifications, recurring reminders, telehealth connectors, and clinical policy evaluation were not verified.
+The initial acceptance above exercised one-shot reminders. Recurrence was added and
+verified in the extension below. Notification delivery remained simulated throughout;
+actor fields were supplied demo references, not authenticated identities.
 
 
 ## Scope clarification and completion (2026-11-30)
 
-The user clarified that recurring reminders should be created automatically from explicit prescription/plan schedule fields after clinician approval. That extension is implemented and verified as summarized in the development plan above: explicit structured schedule fields, approval-triggered idempotent activation, bounded 14-day expansion jobs, timezone/DST and quiet-hour handling, plan-version supersession, and clarification state for incomplete schedules. The earlier one-shot reminder API remains supported. Phase 7 is complete for local fictional-data use; delivery is still simulated, and free-text schedule interpretation remains intentionally unsupported.
+The user clarified that recurring reminders should be created automatically from explicit
+prescription/plan schedule fields after clinician approval. The extension added daily/weekly
+structured schedules, approval-triggered activation, bounded 14-day expansion, timezone/DST
+and quiet-hour handling, version supersession, and clarification state for incomplete schedules.
+The earlier one-shot reminder API remains supported; free-text timing is never guessed.
+
+The recorded extension acceptance used a clinician-entered draft: zero schedules before
+approval, one active schedule after approval, worker expansion/delivery of an occurrence,
+and an acknowledgment persisted as a patient report. Added
+`GET /api/v1/episodes/{episode_id}/reminder-schedules`; applied `c4a9e71d3f20`.
+The recorded gates were 32 tests, Ruff, format, pip and Alembic checks passing.
+
+The live Gemini upload attempt failed with provider network unavailability, so this did
+not verify the combined upload-to-approval flow. The later text/tool probe is recorded in
+the Phase 4 report. Delivery remained a simulator. Durable extraction jobs were not added
+to this worker; that earlier deferral remains open in the tracker. No real notification,
+telehealth connector, authentication/consent or clinical-policy evaluation was completed.

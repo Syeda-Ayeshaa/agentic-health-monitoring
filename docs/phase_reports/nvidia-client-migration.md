@@ -1,5 +1,8 @@
 # NVIDIA client migration verification
 
+> Historical verification evidence for the dated scope below. Current status, remaining work,
+> and phase numbering are maintained only in [the project tracker](../tracker.md).
+
 Date: 2026-11-28 (Asia/Calcutta). Scope: explicitly authorized provider/client migration, not completion of a business-development phase.
 
 ## Changes

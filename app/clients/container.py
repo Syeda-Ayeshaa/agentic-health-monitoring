@@ -45,31 +45,40 @@ async def managed_clients(settings: Settings) -> AsyncIterator[Clients]:
             ),
         )
         if settings.redis_enabled:
-            clients.redis = create_redis_client(settings)
-            stack.push_async_callback(clients.redis.aclose)
-            async with asyncio.timeout(settings.dependency_timeout_seconds):
-                await clients.redis.ping()
+            try:
+                clients.redis = create_redis_client(settings)
+                stack.push_async_callback(clients.redis.aclose)
+                async with asyncio.timeout(settings.dependency_timeout_seconds):
+                    await clients.redis.ping()
+            except Exception as exc:
+                raise RuntimeError("Redis is enabled but connection failed.") from exc
         if settings.postgres_enabled:
-            clients.postgres = create_postgres_engine(settings)
-            stack.push_async_callback(clients.postgres.dispose)
-            clients.sessions = create_session_factory(clients.postgres)
-            async with asyncio.timeout(settings.dependency_timeout_seconds):
-                async with clients.postgres.connect() as connection:
-                    await connection.exec_driver_sql("SELECT 1")
-            os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
-            checkpointer_url = make_url(settings.postgres_url.get_secret_value())
-            checkpointer_url = checkpointer_url.set(drivername="postgresql")
-            clients.checkpointer = await stack.enter_async_context(
-                AsyncPostgresSaver.from_conn_string(
-                    checkpointer_url.render_as_string(hide_password=False)
+            try:
+                clients.postgres = create_postgres_engine(settings)
+                stack.push_async_callback(clients.postgres.dispose)
+                clients.sessions = create_session_factory(clients.postgres)
+                async with asyncio.timeout(settings.dependency_timeout_seconds):
+                    async with clients.postgres.connect() as connection:
+                        await connection.exec_driver_sql("SELECT 1")
+                os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
+                checkpointer_url = make_url(settings.postgres_url.get_secret_value())
+                checkpointer_url = checkpointer_url.set(drivername="postgresql")
+                clients.checkpointer = await stack.enter_async_context(
+                    AsyncPostgresSaver.from_conn_string(
+                        checkpointer_url.render_as_string(hide_password=False)
+                    )
                 )
-            )
-            await clients.checkpointer.setup()
+                await clients.checkpointer.setup()
+            except Exception as exc:
+                raise RuntimeError("PostgreSQL is enabled but connection/setup failed.") from exc
         if settings.neo4j_enabled and clients.neo4j is None:
-            clients.neo4j = create_neo4j_driver(settings)
-            stack.push_async_callback(clients.neo4j.close)
-            async with asyncio.timeout(settings.dependency_timeout_seconds):
-                await clients.neo4j.verify_connectivity()
+            try:
+                clients.neo4j = create_neo4j_driver(settings)
+                stack.push_async_callback(clients.neo4j.close)
+                async with asyncio.timeout(settings.dependency_timeout_seconds):
+                    await clients.neo4j.verify_connectivity()
+            except Exception as exc:
+                raise RuntimeError("Neo4j is enabled but connection failed.") from exc
         if settings.gemini_api_key.get_secret_value():
             clients.llm = create_llm(settings)
         yield clients

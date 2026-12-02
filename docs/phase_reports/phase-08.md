@@ -1,5 +1,8 @@
 # Phase 8 — Hybrid patient/episode discovery, semantic RAG, and evidence summaries
 
+> Historical verification evidence for the dated scope below. Current status, remaining work,
+> and phase numbering are maintained only in [the project tracker](../tracker.md).
+
 Date: 2026-11-30 (Asia/Calcutta)  
 Status: IN_PROGRESS — core API and real local database flow verified; full retrieval/safety evaluation remains.
 

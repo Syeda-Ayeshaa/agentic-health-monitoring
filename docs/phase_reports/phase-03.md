@@ -1,5 +1,8 @@
 # Phase 3 — Clinician-entered care-plan lifecycle
 
+> Historical verification evidence for the dated scope below. Current status, remaining work,
+> and phase numbering are maintained only in [the project tracker](../tracker.md).
+
 Date: 2026-11-28 (Asia/Calcutta)  
 Status: **VERIFIED** for local fictional-data development. Care-plan entry and version approval are implemented; prescription OCR is Phase 4 and is not part of this report.
 

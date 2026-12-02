@@ -1,5 +1,8 @@
 # Phase 4 ? Prescription intake and review
 
+> Historical verification evidence for the dated scope below. Current status, remaining work,
+> and phase numbering are maintained only in [the project tracker](../tracker.md).
+
 Date: 2026-11-29 (Asia/Calcutta)
 Status: VERIFIED for localhost and fictional data.
 
@@ -44,4 +47,4 @@ Extraction currently runs synchronously in the upload request. Persisted async e
 
 Retested the shared Gemini client with a synthetic text-only request and the LangChain tool-agent check. Both passed for gemini-3.5-flash-lite; the agent executed exactly one harmless local tool. The first sandboxed request was blocked at the TCP connection stage (ClientConnectorError); a retry with outbound network access succeeded. No API key, PDF, or patient data was included in the connectivity prompt.
 
-Added regression tests that capture the provider payload. Text PDFs are parsed locally and only extracted per-page text is sent. Scanned PDF pages are rendered locally and sent as individual PNG image parts; the original PDF bytes and pplication/pdf payload are not sent. The test exposed and fixed a page-detection bug where the generated [Page N] label made a blank scanned page appear to contain text. Verification: prescription tests 9 passed; full regression suite 34 passed; Ruff, format, and pip check passed.
+Added regression tests that capture the provider payload. Text PDFs are parsed locally and only extracted per-page text is sent. Scanned PDF pages are rendered locally and sent as individual PNG image parts; the original PDF bytes and `application/pdf` payload are not sent. The test exposed and fixed a page-detection bug where the generated [Page N] label made a blank scanned page appear to contain text. Verification: prescription tests 9 passed; full regression suite 34 passed; Ruff, format, and pip check passed.
