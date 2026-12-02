@@ -2,7 +2,22 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class ObservationSearchFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    observation_type: Literal["glucose", "insulin_delivery", "meal"]
+    unit: str = Field(min_length=1, max_length=32)
+    minimum: float | None = Field(default=None, allow_inf_nan=False)
+    maximum: float | None = Field(default=None, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def ordered_bounds(self):
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError("minimum must not exceed maximum")
+        return self
 
 
 class ClinicianSearchRequest(BaseModel):
@@ -10,6 +25,23 @@ class ClinicianSearchRequest(BaseModel):
 
     query: str = Field(min_length=2, max_length=500)
     limit: int = Field(default=10, ge=1, le=25)
+    observation_filter: ObservationSearchFilter | None = None
+    occurred_from: datetime | None = None
+    as_of: datetime | None = None
+    known_by: datetime | None = None
+
+    @field_validator("occurred_from", "as_of", "known_by")
+    @classmethod
+    def aware(cls, value):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("timestamps must include a timezone offset")
+        return value
+
+    @model_validator(mode="after")
+    def ordered_window(self):
+        if self.occurred_from and self.as_of and self.occurred_from > self.as_of:
+            raise ValueError("occurred_from must not exceed as_of")
+        return self
 
 
 class SearchCandidate(BaseModel):
@@ -24,6 +56,13 @@ class SearchCandidate(BaseModel):
     summary_generated_at: datetime
     evidence_truncated: bool = False
     index_generated_at: datetime | None = None
+    index_status: Literal["current", "stale", "missing"] = "missing"
+    evidence_count: int = 0
+    unknown_time_source_count: int = 0
+    conflicting_observation_groups: int = 0
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ClinicianSearchResponse(BaseModel):
@@ -31,6 +70,9 @@ class ClinicianSearchResponse(BaseModel):
     candidates: list[SearchCandidate]
     semantic_index_status: Literal["ready", "empty"]
     identity_candidates_truncated: bool = False
+    decision: Literal["matches", "ambiguous", "no_match"] = "no_match"
+    decision_reason: str = "No eligible evidence matched."
+    retrieval_truncated: bool = False
 
 
 class EvidenceSource(BaseModel):

@@ -10,8 +10,8 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 
 ## How much is done
 
-**8 of 17 phases have historical verification for the localhost fictional-data scope;
-Phase 8 is partly implemented; 8 later phases have not started.** That is 47% of phases
+**9 of 17 phases have verification for the localhost fictional-data scope;
+8 later phases have not started.** That is 53% of phases
 verified, not 47% of engineering effort or production readiness. Forecasting, the three
 clinical agent roles, the clinician UI, and real integration work are still substantial.
 
@@ -25,7 +25,7 @@ clinical agent roles, the clinician UI, and real integration work are still subs
 | 5 | Reports, observations, timeline, corrections | VERIFIED | [Report](phase_reports/phase-05.md). Raw units retained; coverage counts are not completeness estimates. |
 | 6 | Graph projection and deterministic twin | VERIFIED | [Report](phase_reports/phase-06.md). Current aggregates and sampled evidence, not historical assessment reconstruction or treatment comparison. |
 | 7 | Durable cases, waits, recurring reminders | VERIFIED | [Report](phase_reports/phase-07.md). Explicit approved schedules activate automatically; delivery is simulated. No extraction job handler. |
-| 8 | Hybrid discovery, evidence packs, Q&A | IN_PROGRESS | [Report](phase_reports/phase-08.md). Cleanup and live integration regressions pass; structured search and retrieval/recovery acceptance gates below remain. |
+| 8 | Hybrid discovery, evidence packs, Q&A | VERIFIED | [Report](phase_reports/phase-08.md). Typed filters, decisions/metadata, four-query fictional relevance check, image HTTP flow and local recovery/restart checks pass. Small fixture only; no clinical or scale claim. |
 | 9 | Clinician search/dashboard | NOT_STARTED | No frontend source in this repository. Finish Phase 8 first. |
 | 10 | Research pipeline and forecast baselines | NOT_STARTED | Blocked by authorized dataset/sample/dictionary access. |
 | 11 | TCN +30/+60-minute forecasts | NOT_STARTED | Depends on Phase 10; no training/serving code or model artifact. |
@@ -129,26 +129,47 @@ Windows application-control restrictions required `DISABLE_SQLALCHEMY_CEXT=1` fo
 commands. One earlier PDF import failure passed on retry; the final suite exercises valid,
 scanned and corrupt PDFs. This is local verification, not a clean-machine or release gate.
 
-## Next implementation: finish Phase 8
+## Phase 8 acceptance on 2026-12-02
 
-Completed cleanup does not close Phase 8. Implement and verify these remaining steps in order:
+- Rerunnable `python -m scripts.seed_playground` adds three fictional patients/episodes
+  with six glucose observations each; replay preserves IDs. Neo4j projected 3, failed 0.
+- Search accepts explicit observation type/unit/inclusive value bounds, `occurred_from`,
+  `as_of`, and `known_by`. Rejects reversed/nonfinite bounds and naive timestamps.
+  Structured discovery scans at most 500 SQL episodes and reports truncation. Evidence
+  packs retain their 500/type bound. Lower time bounds exclude unknown occurrence times.
+  Date-only/unknown occurrence records remain labeled in the evidence pack.
+- Narrative acceptance requires at least one eligible source token (with the existing
+  tinnitus/ringing mapping); fuzzy names retain the frozen 0.82 ratio. Multiple returned
+  patients trigger explicit selection. Rank scores are not probabilities or confidence.
+  Typed filters are the intent contract; arbitrary natural language is not parsed into SQL.
+- Result metadata includes index current/stale/missing, window endpoints, source counts,
+  unknown-time counts, same-time/type/unit differing-value groups and coverage warnings.
+  These disagreement groups are descriptive, not clinical conflict resolution.
+- Frozen miniature fixture: two patients, three episodes, four positive queries (including
+  tinnitus paraphrase), ambiguous names, nonsense negative and unsupported-answer negative.
+  Recall@10 patient/episode 1.0, episode MRR 1.0, source-ID correctness 1.0; lexical
+  substring baseline recall 0.75. No unsupported answer on the one negative. Maximum warm
+  query latency 0.273 seconds, sequential Windows/Python 3.13 CPU MiniLM384/local services.
+  This is a regression benchmark, not an independent statistical relevance evaluation.
+- Final image-based suite: **61 passed, 3 PDF tests deselected** in 33.52 seconds; later
+  metadata checks rerun separately. PNG upload persists a valid draft with a synthetic
+  provider, then search/evidence/brief/Q&A and persistent checkpoint/twin checks pass.
+- Recovery checks cover refused real graph connection, embedding failure then refresh,
+  graph/summary rollback, stale/deleted/foreign-source index data, injection-bearing source
+  text, and pending projection visible to a separate interpreter before worker recovery.
+- `python -m scripts.check_phase8` starts a real localhost socket, verifies structured
+  search/evidence/brief/cited answer, stops the API and repeats after restart. Both pass.
+  The temporary API is stopped afterwards. Re-run after the playground seed/projection.
+- SQLAlchemy 2.1.9 was rebuilt without native extensions under Windows application control.
+  PDF verification remains deferred by user direction; no PDF support removal or fake pass.
 
-1. **Structured search:** add typed time, observation-type, unit and value filters, with bounded
-   search-intent handling. Keep queries parameterized; do not generate executable SQL/Cypher.
-2. **Retrieval decisions:** define measured no-match/ambiguity thresholds and richer freshness,
-   coverage/window and conflict metadata. Evaluate partial/typo names and identifier combinations;
-   expand the bounded identity prefilter only when measurements justify it.
-3. **Labeled evaluation:** add multi-patient/multi-episode fictional scenarios; freeze thresholds;
-   measure patient/episode Recall@k and MRR, source correctness, unsupported-answer rates and latency
-   against lexical/structured baselines. Current regression tests are not this relevance benchmark.
-4. **Broader recovery/security matrix:** injection-bearing text, ambiguous/empty queries,
-   overlapping/conflicting evidence, stale/deleted summaries, real dependency outages, process
-   restart during persisted work and recovery from embedding failures. Existing synthetic
-   failure/concurrency regressions remain the baseline, not proof of every outage scenario.
-5. **Phase acceptance:** run the complete clinician search -> selected episode -> evidence/brief
-   flow against the declared dataset and hardware profile, update the Phase 8 evidence report,
-   and advance the ledger only if every agreed gate passes. Historical case reconstruction
-   remains explicitly unsupported unless a transition history is added.
+## Next implementation: Phase 9
+
+Build the clinician search/dashboard UI against the verified Phase 8 contracts. The Phase 8
+local fictional-data scope is accepted; wider relevance cohorts, sustained load, full service
+shutdown/restart and crash-during-work matrices remain Phase 15 operations acceptance.
+Historical case reconstruction remains explicitly unavailable. No real clinical deployment,
+provider extraction accuracy or clean-machine acceptance is inferred.
 
 Then proceed through the existing phase definitions below:
 

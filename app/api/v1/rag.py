@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_postgres_session
@@ -40,14 +41,30 @@ async def search_clinician_patients(
     clients = request.app.state.clients
     if clients.neo4j is None or clients.embeddings is None:
         raise AppError(ErrorCode.DEPENDENCY_UNAVAILABLE, "Semantic search is unavailable.", 503)
-    return await search_patients_episodes(
-        session,
-        clients.neo4j,
-        request.app.state.settings.neo4j_database,
-        clients.embeddings,
-        payload.query,
-        payload.limit,
-    )
+    try:
+        return await search_patients_episodes(
+            session,
+            clients.neo4j,
+            request.app.state.settings.neo4j_database,
+            clients.embeddings,
+            payload.query,
+            payload.limit,
+            payload.observation_filter,
+            payload.occurred_from,
+            payload.as_of,
+            payload.known_by,
+        )
+    except (
+        Neo4jError,
+        ServiceUnavailable,
+        SessionExpired,
+        OSError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
+        raise AppError(
+            ErrorCode.DEPENDENCY_UNAVAILABLE, "Search dependency is unavailable.", 503
+        ) from exc
 
 
 @episode_router.post(

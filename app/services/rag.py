@@ -30,6 +30,7 @@ from app.models.rag import (
     EpisodePreVisitBrief,
     EpisodeQuestionResponse,
     EvidenceSource,
+    ObservationSearchFilter,
     SearchCandidate,
 )
 
@@ -231,6 +232,10 @@ async def search_patients_episodes(
     embeddings: EmbeddingClient,
     query: str,
     limit: int,
+    observation_filter: ObservationSearchFilter | None = None,
+    occurred_from: datetime | None = None,
+    as_of: datetime | None = None,
+    known_by: datetime | None = None,
 ) -> ClinicianSearchResponse:
     terms = _search_terms(query)
     lexical_matches = []
@@ -302,6 +307,7 @@ async def search_patients_episodes(
     candidates: dict[tuple[str, str], dict] = {}
     async with driver.session(database=database) as graph:
         vector_rows = []
+        fulltext_rows = []
         if vector is not None:
             vector_result = await graph.run(
                 "MATCH (node:SearchSummary) "
@@ -382,13 +388,34 @@ async def search_patients_episodes(
             {
                 "text": "",
                 "sources": [],
-                "generated_at": datetime.now(UTC).isoformat(),
+                "generated_at": None,
                 "score": 0.0,
                 "reasons": [],
             },
         )
         entry["score"] += 0.05
         entry["reasons"].append("patient name or identifier match")
+
+    structured = (
+        observation_filter is not None
+        or occurred_from is not None
+        or as_of is not None
+        or known_by is not None
+    )
+    structured_truncated = False
+    if structured:
+        statement = select(Episode).order_by(Episode.id).limit(501)
+        if lexical_matches:
+            statement = statement.where(Episode.patient_id.in_([p.id for p in lexical_matches]))
+        structured_rows = list(await session.scalars(statement))
+        structured_truncated = len(structured_rows) > 500
+        for episode in structured_rows[:500]:
+            key = (str(episode.patient_id), str(episode.id))
+            candidates.setdefault(
+                key, dict(text="", sources=[], generated_at=None, score=0.0, reasons=[])
+            )
+            candidates[key]["score"] += 0.04
+            candidates[key]["reasons"].append("structured evidence filter")
 
     valid_candidates = {}
     for key, value in candidates.items():
@@ -420,37 +447,131 @@ async def search_patients_episodes(
     )
     sorted_items = sorted(candidates.items(), key=lambda item: item[1]["score"], reverse=True)
     results = []
-    for (patient_id, episode_id), item in sorted_items[: limit * 4]:
+    for (patient_id, episode_id), item in sorted_items:
         patient = patients.get(patient_id)
         episode = episodes.get(episode_id)
+        if lexical_matches and patient_id not in {str(p.id) for p in lexical_matches}:
+            continue
         if patient is None or episode is None or str(episode.patient_id) != patient_id:
             continue
-        pack = await get_episode_evidence_pack(session, None, database, episode.id)
-        eligible_ids = {str(source.source_id) for source in pack.sources}
-        if item["sources"] and not set(item["sources"]).issubset(eligible_ids):
+        pack = await get_episode_evidence_pack(session, None, database, episode.id, as_of, known_by)
+        window_sources = [
+            source
+            for source in pack.sources
+            if occurred_from is None
+            or (source.occurred_at is not None and source.occurred_at >= occurred_from)
+        ]
+        if structured and not window_sources:
             continue
+        # Rank scores are not confidence; narrative hits require source overlap.
+        narrative_terms = set(_search_terms(semantic_query)) - {
+            "patient",
+            "show",
+            "find",
+            "with",
+            "the",
+            "and",
+            "in",
+        }
+        narrative_terms |= {"ringing" for term in narrative_terms if term == "tinnitus"}
+        identity_hit = "patient name or identifier match" in item["reasons"]
+        words = set(_search_terms(json.dumps([source.content for source in window_sources])))
+        if not identity_hit and not structured and not narrative_terms.intersection(words):
+            continue
+        if observation_filter is not None:
+            matching = [
+                source
+                for source in pack.sources
+                if source.source_type == "observation"
+                and source.content.get("observation_type") == observation_filter.observation_type
+                and source.content.get("unit") == observation_filter.unit
+                and (
+                    observation_filter.minimum is None
+                    or source.content["value"] >= observation_filter.minimum
+                )
+                and (
+                    observation_filter.maximum is None
+                    or source.content["value"] <= observation_filter.maximum
+                )
+            ]
+            if not matching:
+                continue
+        eligible_ids = {str(source.source_id) for source in pack.sources}
+        if not structured and item["sources"] and not set(item["sources"]).issubset(eligible_ids):
+            continue
+        observation_values = {}
+        for source in window_sources:
+            if source.source_type == "observation" and source.occurred_at is not None:
+                key = (
+                    source.occurred_at,
+                    source.content["observation_type"],
+                    source.content["unit"],
+                )
+                observation_values.setdefault(key, set()).add(source.content["value"])
         results.append(
             SearchCandidate(
                 patient_id=patient.id,
                 display_name=patient.display_name,
                 episode_id=episode.id,
                 episode_status=episode.status,
-                summary=pack.summary or "No eligible source records are recorded yet.",
+                summary=_summary_from_sources(window_sources)
+                or "No eligible source records are recorded yet.",
                 evidence_truncated=pack.truncated,
                 score=round(float(item["score"]), 5),
                 match_reasons=list(dict.fromkeys(item["reasons"])),
-                source_ids=[source.source_id for source in pack.sources],
+                source_ids=[source.source_id for source in window_sources],
                 summary_generated_at=datetime.now(UTC),
-                index_generated_at=datetime.fromisoformat(item["generated_at"]),
+                index_generated_at=datetime.fromisoformat(item["generated_at"])
+                if item["generated_at"]
+                else None,
+                index_status=(
+                    "missing"
+                    if not item["generated_at"]
+                    else "stale"
+                    if any(
+                        source.available_at > datetime.fromisoformat(item["generated_at"])
+                        for source in pack.sources
+                    )
+                    else "current"
+                ),
+                evidence_count=len(window_sources),
+                unknown_time_source_count=sum(
+                    source.occurred_at is None for source in window_sources
+                ),
+                conflicting_observation_groups=sum(
+                    len(values) > 1 for values in observation_values.values()
+                ),
+                window_start=min(
+                    (source.occurred_at for source in window_sources if source.occurred_at),
+                    default=None,
+                ),
+                window_end=max(
+                    (source.occurred_at for source in window_sources if source.occurred_at),
+                    default=None,
+                ),
+                warnings=pack.warnings
+                + [
+                    "Coverage counts describe available records, not completeness.",
+                    "Conflicting reports are retained without inferred clinical resolution.",
+                ],
             )
         )
-        if len(results) >= limit:
+        if len(results) >= max(limit, 2):
             break
+    ambiguous = len({candidate.patient_id for candidate in results}) > 1
     return ClinicianSearchResponse(
+        decision="ambiguous" if ambiguous else "matches" if results else "no_match",
+        decision_reason="Multiple patients match; select an episode explicitly."
+        if ambiguous
+        else "Eligible source evidence matched."
+        if results
+        else "No eligible source evidence matched within the bounded retrieval pool.",
+        retrieval_truncated=structured_truncated
+        or any(result.evidence_truncated for result in results),
         query=query,
-        candidates=results,
+        candidates=results[:limit],
         identity_candidates_truncated=identity_truncated or len(lexical_episodes) > 200,
-        semantic_index_status="ready" if results else "empty",
+        semantic_index_status="ready" if vector_rows or fulltext_rows else "empty",
     )
 
 

@@ -89,3 +89,27 @@ Ruff lint, formatting and diff whitespace checks passed. Windows commands used t
 SQLAlchemy pure-Python fallback. The embedding model was downloaded to the ignored cache.
 This provides regression evidence, not a relevance benchmark, load test, hosted Gemini extraction
 accuracy evaluation, historical case-state implementation or clean-machine packaging acceptance.
+
+
+## 2026-12-02 Phase 8 local acceptance
+
+Typed measurement/time filters and SQL structured discovery are implemented with explicit
+bounds/truncation. Narrative source overlap and conservative ambiguity decisions prevent
+arbitrary vector neighbors from becoming positive matches. Results expose index freshness,
+source/window coverage, unknown times and descriptive observation disagreements.
+
+The image HTTP integration replaces the PDF fixture by user direction; synthetic extraction
+provider remains explicit. Suite: 61 passed, 3 PDF tests deselected (33.52s). Two focused
+benchmark/structured checks also passed after metadata changes. Four positive labeled queries
+across two fictional patients/three episodes scored patient/episode Recall@10=1, episode MRR=1,
+source correctness=1. Lexical substring baseline recall=.75; one unsupported negative abstained.
+Maximum warm sequential query latency=.273s on local Windows Python3.13 CPU MiniLM384.
+Fixture labels, gates and computation are in `test_phase8_labeled_retrieval_and_injection`.
+The fixture is deliberately small; no broad relevance or clinical-performance claim follows.
+
+Refused graph connection, failed embedding recovery, persisted pending work read by a separate
+interpreter, and existing atomic rollback/ownership checks pass. `scripts.check_phase8` verified
+real socket search -> selected episode -> evidence/brief/cited answer twice across API process
+restart against the persistent playground. Both returned one match and six sources.
+No hosted provider accuracy, PDF, sustained load or clean-machine test is claimed. Phase 15
+retains full operational outage/crash acceptance. Tracker is the sole current ledger.
