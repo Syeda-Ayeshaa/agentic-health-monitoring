@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
+from app.models.care_plans import CarePlanContent
 from app.models.entities import (
     AuditEvent,
     CarePlan,
@@ -47,18 +48,23 @@ async def _extract(llm: ChatGoogleGenerativeAI, data: bytes, media_type: str, se
             raise AppError(
                 ErrorCode.DOCUMENT_UNSUPPORTED, "The PDF document is invalid or corrupted.", 415
             ) from exc
-        if document.page_count > settings.prescription_max_pages:
-            raise AppError(ErrorCode.DOCUMENT_UNSUPPORTED, "The PDF exceeds the page limit.", 413)
-        for index, page in enumerate(document, start=1):
-            page_text = page.get_text().strip()
-            if page_text:
-                content.append({"type": "text", "text": f"[Page {index}]\n{page_text}"})
-            else:
-                content.append(
-                    {"type": "text", "text": f"[Page {index} is scanned; inspect its image.]"}
+        try:
+            if document.page_count > settings.prescription_max_pages:
+                raise AppError(
+                    ErrorCode.DOCUMENT_UNSUPPORTED, "The PDF exceeds the page limit.", 413
                 )
-                page_png = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5)).tobytes("png")
-                content.append(_image_part(page_png, "image/png"))
+            for index, page in enumerate(document, start=1):
+                page_text = page.get_text().strip()
+                if page_text:
+                    content.append({"type": "text", "text": f"[Page {index}]\n{page_text}"})
+                else:
+                    content.append(
+                        {"type": "text", "text": f"[Page {index} is scanned; inspect its image.]"}
+                    )
+                    page_png = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5)).tobytes("png")
+                    content.append(_image_part(page_png, "image/png"))
+        finally:
+            document.close()
     else:
         content.append(_image_part(data, media_type))
     response = await llm.ainvoke(
@@ -85,6 +91,8 @@ async def _extract(llm: ChatGoogleGenerativeAI, data: bytes, media_type: str, se
 
 
 def _care_plan_content(extraction: PrescriptionExtraction) -> dict:
+    # Conversion must not erase the provider's original fields or evidence.
+    extraction = extraction.model_copy(deep=True)
     unresolved = list(extraction.unresolved_fields)
     medications = []
     for medication in extraction.medications:
@@ -107,7 +115,7 @@ def _care_plan_content(extraction: PrescriptionExtraction) -> dict:
                 "route": medication.route,
                 "schedule": medication.schedule,
                 "duration": medication.duration,
-                "unresolved_fields": missing,
+                "unresolved_fields": sorted(set(missing)),
             }
         )
         unresolved.extend(f"medications[{len(medications) - 1}].{name}" for name in missing)
@@ -140,14 +148,16 @@ def _care_plan_content(extraction: PrescriptionExtraction) -> dict:
         )
         if item.instruction is None or item.unresolved:
             unresolved.append("follow_up_instruction")
-    return {
-        "medications": medications,
-        "monitoring_goals": monitoring,
-        "reminders": reminders,
-        "review_window": None,
-        "prerequisites": [],
-        "unresolved_fields": sorted(set(unresolved)),
-    }
+    return CarePlanContent.model_validate(
+        {
+            "medications": medications,
+            "monitoring_goals": monitoring,
+            "reminders": reminders,
+            "review_window": None,
+            "prerequisites": [],
+            "unresolved_fields": sorted(set(unresolved)),
+        }
+    ).model_dump(mode="json")
 
 
 async def get_prescription_document(session: AsyncSession, document_id: UUID):
@@ -196,6 +206,7 @@ async def ingest_prescription(
     await session.rollback()
     try:
         extraction = await _extract(llm, data, media_type, settings)
+        content = _care_plan_content(extraction)
     except AppError:
         raise
     except Exception as exc:
@@ -203,7 +214,6 @@ async def ingest_prescription(
             ErrorCode.PROVIDER_UNAVAILABLE, "Prescription extraction failed; retry later.", 503
         ) from exc
 
-    content = _care_plan_content(extraction)
     safe_name = Path(filename).name[:255] or "prescription"
     digest = hashlib.sha256(data).hexdigest()
     storage_dir = settings.prescription_storage_dir.resolve()

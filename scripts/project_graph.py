@@ -4,7 +4,8 @@ import asyncio
 from app.clients.embeddings import EmbeddingClient
 from app.clients.neo4j import create_neo4j_driver
 from app.clients.postgres import create_postgres_engine, create_session_factory
-from app.services.graph_projection import process_graph_outbox, rebuild_graph
+from app.services.graph_projection import initialize_graph, process_graph_outbox, rebuild_graph
+from app.services.rag import initialize_rag_indexes
 from app.settings import get_settings
 
 
@@ -23,6 +24,8 @@ async def main() -> None:
         settings.embedding_cache_dir,
     )
     try:
+        await initialize_graph(driver, settings.neo4j_database)
+        await initialize_rag_indexes(driver, settings.neo4j_database, embeddings.dimensions)
         sessions = create_session_factory(engine)
         if args.rebuild:
             result = await rebuild_graph(sessions, driver, settings.neo4j_database, embeddings)

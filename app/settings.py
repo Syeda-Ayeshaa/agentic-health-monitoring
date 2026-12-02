@@ -29,8 +29,6 @@ class Settings(BaseSettings):
     neo4j_database: str = "neo4j"
     gemini_api_key: SecretStr = SecretStr("")
     llm_model: str = "gemini-3.5-flash-lite"
-    llm_temperature: float = Field(default=0.5, ge=0, le=2)
-    llm_top_p: float = Field(default=0.95, ge=0, le=1)
     llm_max_completion_tokens: int = Field(default=4096, gt=0)
     llm_reasoning_effort: Literal["low", "medium", "high"] = "medium"
     llm_timeout_seconds: float = Field(default=90, gt=0, le=300)

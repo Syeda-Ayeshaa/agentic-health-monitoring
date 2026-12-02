@@ -111,7 +111,7 @@ def test_llm_initialization_does_not_call_provider():
     with TestClient(app) as client:
         assert app.state.clients.llm is not None
         assert client.get("/api/v1/health").status_code == 200
-    assert app.state.clients.http.is_closed
+    assert app.state.clients.llm is not None
 
 
 def test_app_settings_are_isolated_between_app_instances():

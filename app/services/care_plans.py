@@ -21,10 +21,6 @@ from app.models.entities import (
 from app.services.reminder_schedules import activate_version_schedules
 
 
-def _content_dict(content) -> dict:
-    return content.model_dump(mode="json")
-
-
 def _add_graph_event(session: AsyncSession, plan: CarePlan) -> None:
     session.add(
         GraphOutboxEvent(
@@ -68,7 +64,7 @@ async def create_care_plan(
             care_plan_id=plan.id,
             version_number=1,
             title=data.title,
-            content=_content_dict(data.content),
+            content=data.content.model_dump(mode="json"),
             author_ref=data.author_ref,
             source="clinician_entry",
         )
@@ -104,7 +100,7 @@ async def update_care_plan_draft(
         if data.title is not None:
             version.title = data.title
         if data.content is not None:
-            version.content = _content_dict(data.content)
+            version.content = data.content.model_dump(mode="json")
         session.add(
             AuditEvent(
                 event_type="care_plan.draft_updated",
@@ -152,7 +148,7 @@ async def create_care_plan_version(
             care_plan_id=plan.id,
             version_number=current_number + 1,
             title=data.title,
-            content=_content_dict(data.content),
+            content=data.content.model_dump(mode="json"),
             author_ref=data.author_ref,
             source="clinician_entry",
         )
@@ -288,20 +284,36 @@ async def get_care_plan(
 
 
 async def list_episode_care_plans(
-    session: AsyncSession, episode_id: UUID
+    session: AsyncSession, episode_id: UUID, limit: int = 100, offset: int = 0
 ) -> list[tuple[CarePlan, CarePlanVersion | None]]:
     exists = await session.scalar(select(Episode.id).where(Episode.id == episode_id))
     if exists is None:
         raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
     plans = list(
         await session.scalars(
-            select(CarePlan).where(CarePlan.episode_id == episode_id).order_by(CarePlan.created_at)
+            select(CarePlan)
+            .where(CarePlan.episode_id == episode_id)
+            .order_by(CarePlan.created_at, CarePlan.id)
+            .limit(limit)
+            .offset(offset)
         )
     )
-    items = []
-    for plan in plans:
-        items.append((plan, await _latest_version(session, plan.id)))
-    return items
+    latest = CarePlanVersion.__table__.alias("latest_version")
+    rows = await session.execute(
+        select(CarePlan, CarePlanVersion)
+        .outerjoin(CarePlanVersion, CarePlanVersion.care_plan_id == CarePlan.id)
+        .where(
+            CarePlan.id.in_([plan.id for plan in plans]),
+            ~select(latest.c.id)
+            .where(
+                latest.c.care_plan_id == CarePlan.id,
+                latest.c.version_number > CarePlanVersion.version_number,
+            )
+            .exists(),
+        )
+        .order_by(CarePlan.created_at, CarePlan.id)
+    )
+    return list(rows)
 
 
 async def get_active_episode_care_plan(

@@ -25,7 +25,9 @@ async def check_connection() -> bool:
     if not settings.gemini_api_key.get_secret_value():
         print("GEMINI_API_KEY is empty; configure it in .env.")
         return False
-    settings = settings.model_copy(update={"postgres_enabled": False, "neo4j_enabled": False})
+    settings = settings.model_copy(
+        update={"postgres_enabled": False, "neo4j_enabled": False, "redis_enabled": False}
+    )
     started = perf_counter()
     stage = "initialization"
     try:

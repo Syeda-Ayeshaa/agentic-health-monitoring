@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_postgres_session
@@ -76,9 +76,11 @@ async def read_active_care_plan(
 )
 async def read_episode_care_plans(
     episode_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_postgres_session),
 ) -> list[CarePlanListItem]:
-    items = await list_episode_care_plans(session, episode_id)
+    items = await list_episode_care_plans(session, episode_id, limit, offset)
     return [
         CarePlanListItem(
             id=plan.id,

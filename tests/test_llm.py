@@ -1,7 +1,6 @@
 import asyncio
 from unittest.mock import patch
 
-import httpx
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -46,12 +45,11 @@ async def test_langchain_agent_executes_tools_using_shared_gemini_model():
         assert self is model
         return ChatResult(generations=[ChatGeneration(message=responses.pop(0))])
 
-    async with httpx.AsyncClient() as http:
-        agent = create_project_agent(Clients(http=http, llm=model), tools=[probe])
-        with patch.object(ChatGoogleGenerativeAI, "_agenerate", generate):
-            result = await asyncio.wait_for(
-                agent.ainvoke({"messages": [{"role": "user", "content": "Run probe."}]}), timeout=10
-            )
+    agent = create_project_agent(Clients(llm=model), tools=[probe])
+    with patch.object(ChatGoogleGenerativeAI, "_agenerate", generate):
+        result = await asyncio.wait_for(
+            agent.ainvoke({"messages": [{"role": "user", "content": "Run probe."}]}), timeout=10
+        )
     assert called == [True]
     assert result["messages"][-1].content == "probe-ok"
     assert any(message.type == "tool" for message in result["messages"])
@@ -59,8 +57,7 @@ async def test_langchain_agent_executes_tools_using_shared_gemini_model():
 
 @pytest.mark.asyncio
 async def test_agent_requires_configured_model():
-    async with httpx.AsyncClient() as http:
-        with pytest.raises(AppError) as exc:
-            create_project_agent(Clients(http=http))
+    with pytest.raises(AppError) as exc:
+        create_project_agent(Clients())
     assert exc.value.status_code == 503
     assert exc.value.code == "CONFIGURATION_ERROR"

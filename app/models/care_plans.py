@@ -16,7 +16,7 @@ class MedicationInstruction(BaseModel):
     schedule: str | None = Field(default=None, max_length=240)
     duration: str | None = Field(default=None, max_length=160)
     reminder_schedule: "RecurringReminderSchedule | None" = None
-    unresolved_fields: list[str] = Field(default_factory=list, max_length=20)
+    unresolved_fields: list[str] = Field(default_factory=list, max_length=26)
 
 
 class MonitoringGoal(BaseModel):
@@ -117,7 +117,7 @@ class CarePlanContent(BaseModel):
     reminders: list[ReminderInstruction] = Field(default_factory=list, max_length=50)
     review_window: str | None = Field(default=None, max_length=240)
     prerequisites: list[str] = Field(default_factory=list, max_length=50)
-    unresolved_fields: list[str] = Field(default_factory=list, max_length=50)
+    unresolved_fields: list[str] = Field(default_factory=list, max_length=1000)
 
 
 class CarePlanCreate(BaseModel):

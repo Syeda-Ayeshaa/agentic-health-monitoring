@@ -86,8 +86,6 @@ class ExtractedInstruction(BaseModel):
                         "quote": field_value.get("quote"),
                         "page": field_value.get("page"),
                     }
-            elif isinstance(field_value, dict):
-                value[name] = field_value.get("value")
         for name in ("instruction", "schedule"):
             quote = value.pop(f"{name}_quote", None)
             page = value.pop(f"{name}_page", None)

@@ -1,6 +1,6 @@
 # Project tracker
 
-Updated: 2026-12-02 (Asia/Calcutta). Source reviewed: `dfb7cb1`.
+Updated: 2026-12-02 (Asia/Calcutta). Source: current working tree, including the cleanup and verification below.
 
 This is the **only current roadmap, progress ledger, blocker list, and resumption file**.
 Read [project_idea.md](project_idea.md) for product requirements, [research_notes.md](research_notes.md)
@@ -25,7 +25,7 @@ clinical agent roles, the clinician UI, and real integration work are still subs
 | 5 | Reports, observations, timeline, corrections | VERIFIED | [Report](phase_reports/phase-05.md). Raw units retained; coverage counts are not completeness estimates. |
 | 6 | Graph projection and deterministic twin | VERIFIED | [Report](phase_reports/phase-06.md). Current aggregates and sampled evidence, not historical assessment reconstruction or treatment comparison. |
 | 7 | Durable cases, waits, recurring reminders | VERIFIED | [Report](phase_reports/phase-07.md). Explicit approved schedules activate automatically; delivery is simulated. No extraction job handler. |
-| 8 | Hybrid discovery, evidence packs, Q&A | IN_PROGRESS | [Report](phase_reports/phase-08.md). Core live smoke flow recorded; correctness gaps and retrieval/recovery evaluation below remain. |
+| 8 | Hybrid discovery, evidence packs, Q&A | IN_PROGRESS | [Report](phase_reports/phase-08.md). Cleanup and live integration regressions pass; structured search and retrieval/recovery acceptance gates below remain. |
 | 9 | Clinician search/dashboard | NOT_STARTED | No frontend source in this repository. Finish Phase 8 first. |
 | 10 | Research pipeline and forecast baselines | NOT_STARTED | Blocked by authorized dataset/sample/dictionary access. |
 | 11 | TCN +30/+60-minute forecasts | NOT_STARTED | Depends on Phase 10; no training/serving code or model artifact. |
@@ -46,8 +46,8 @@ listed explicitly even when its phase remains `NOT_STARTED`.
 |---|---|
 | [main.py](../app/main.py), [settings.py](../app/settings.py) | FastAPI factory, lifespan, configuration, metrics and error registration. |
 | [api/v1/](../app/api/v1/), [dependencies.py](../app/api/dependencies.py) | Versioned routes; shared client injection and request-scoped SQL sessions. |
-| [clients/](../app/clients/) | HTTP, SQLAlchemy/asyncpg, Neo4j, optional Redis, Gemini, local FastEmbed, PostgreSQL LangGraph saver. |
-| [entities.py](../app/models/entities.py), [migrations/](../migrations/versions/) | PostgreSQL records and 12 linear migrations. Repository head: `c4a9e71d3f20`; live DB revision was not checked in this review. |
+| [clients/](../app/clients/) | SQLAlchemy/asyncpg, Neo4j, optional Redis, Gemini, local FastEmbed, PostgreSQL LangGraph saver. |
+| [entities.py](../app/models/entities.py), [migrations/](../migrations/versions/) | PostgreSQL records and 13 linear migrations. Repository/live head: `e9a1b3c5d7f0`; migration and drift check verified. |
 | [care_plans.py](../app/services/care_plans.py), [prescriptions.py](../app/services/prescriptions.py) | Locked approval/version transactions, audit/outbox, bounded file intake, JSON validation and draft creation. |
 | [observations.py](../app/services/observations.py) | Atomic batches/replay receipts, reports, corrections, timeline and counts. |
 | [graph_projection.py](../app/services/graph_projection.py) | At-least-once outbox projection, retries, project-scoped rebuild, PostgreSQL-derived twin. |
@@ -55,7 +55,7 @@ listed explicitly even when its phase remains `NOT_STARTED`.
 | [workflows.py](../app/services/workflows.py), [workflow_graph.py](../app/services/workflow_graph.py) | Leased jobs/heartbeats/retry, one patient-reply interrupt, clinician decisions, simulated delivery and acknowledgments. |
 | [rag.py](../app/services/rag.py), [rag schemas](../app/models/rag.py) | Name matching plus Neo4j vector/full-text rank fusion, deterministic summaries, evidence packs, lexical Q&A, pre-visit briefs. |
 | [agents/](../app/services/agents/), [ml_models/](../app/services/ml_models/) | Shared LangChain factory/extraction prompt; ML package is a placeholder. |
-| [scripts/](../scripts/), [tests/](../tests/), [observability/](../observability/) | Explicit provider probe, projector, worker; 36 test functions; scrape/datasource configuration only. |
+| [scripts/](../scripts/), [tests/](../tests/), [observability/](../observability/) | Explicit provider probe, projector, worker; unit and opt-in live integration tests; scrape/datasource configuration only. |
 
 PostgreSQL owns source facts and transactions. Domain writes enqueue graph work in the same
 transaction; the separate worker refreshes Neo4j and embeddings. Neo4j is rebuildable.
@@ -71,61 +71,97 @@ the document. Only clinician approval activates a plan. Reminders never infer cl
 from free text, and acknowledgments remain patient reports, not device delivery proof.
 
 RAG summaries are source-derived strings, not GenAI-authored clinical narratives.
-Episode Q&A ranks stored content with lexical/synonym overlap and can fall back to the
-current indexed summary; it is not a clinical reasoning agent. The current evidence-pack
+Episode Q&A ranks eligible SQL evidence with lexical/synonym overlap and abstains without
+matching citations; it is not a clinical reasoning agent. Summaries use the same cutoff-aware
+SQL evidence. Historical case states are explicitly unavailable, rather than inferred from
+current state. The current evidence-pack
 sources cover plans, observations, and patient reports, not the complete future case,
 reply, decision, prescription and forecast evidence model.
 
-## Review and verification on 2026-12-02
+## Cleanup and verification on 2026-12-02
 
-Reviewed tracked application, routes, models, services, tests, scripts, migrations,
-dependency/configuration files, README, and every docs Markdown file. Repeated snapshot
-content was compared by normalized lines to inspect all unique historical material.
-Ignored secrets, stored prescriptions, downloaded model caches, Git internals and external
-software are outside the source review. No application code was changed for this cleanup.
+The requested ponytail cleanup is implemented without replacing the API/service/client
+architecture. Source facts and audit history remain in PostgreSQL; graph records remain derived.
+
+- Prescription conversion validates `CarePlanContent` before persistence, accepts the bounded
+  unresolved fields produced by full-sized extractions, and preserves the original extraction.
+  PDF handles close explicitly. The unreachable normalization branch is removed.
+- Historical evidence reconstructs observations before later corrections, then applies occurrence
+  cutoffs. Superseded plan versions are selected as they were known/effective. Date-only reports
+  retain their date. Summaries/answers do not fall back to later indexed facts. Historical case
+  state is omitted with a warning until a real transition history is implemented.
+- Graph episode replacements and summary switches are atomic. Writes use batched Cypher;
+  replies/decisions are fetched together. A PostgreSQL maintenance lock serializes outbox draining
+  with rebuilds. Rebuild acknowledges only events captured before it starts and removes stale
+  project summary nodes. New events remain pending. Failed projections use scheduled backoff.
+- Workflow completion/failure/heartbeat verify the worker and attempt. Heartbeat loss cancels
+  in-flight work. Worker-driven case/reminder transitions enqueue graph updates. Clinician decision
+  IDs are assigned before outbox serialization. Simulated delivery and acknowledgment stay idempotent.
+- Ingestion prefetches existing observation IDs once and rejects precision-changing replays.
+  Care-plan listing uses bounded queries; plan/reminder lists accept `limit`/`offset`. Evidence
+  returns at most 500 records per type with truncation warnings; patient summaries cap episodes.
+  Identity candidate retrieval is bounded and reports truncation. This is a prefilter, not a claim
+  of exhaustive fuzzy matching or general de-identification.
+- Index/constraint setup runs at startup, outside requests and idle worker polling. Summary IDs
+  include source IDs, model, dimensions and summary version; unchanged vectors are reused.
+  Patient-wide summary refreshes serialize. Search validates source eligibility and regenerates
+  returned claims from SQL instead of trusting graph prose. Index and returned-summary times are separate.
+- Removed unused shared HTTP plumbing/dependency getters, ignored LLM temperature/top-p options,
+  trivial wrappers and duplicated DST resolution. Fixed report-offset and SQL date annotations.
+  Shared observation statistics serve graph/twin reads. Redis remains configured through `.env`.
+- `uv.lock` replaces the obsolete editable Git environment snapshot. README uses locked `uv` setup
+  and documents the Windows SQLAlchemy fallback, migration order and opt-in service tests.
 
 | Check | Result |
 |---|---|
-| Historical latest full suite | Phase 8 report records 34 passes on 2026-11-30; current source contains 36 test functions. Historical count was not silently updated. |
-| Documented `.venv` commands | Cannot run: `.venv/Scripts/python.exe` is absent here. |
-| `python -m pytest -q` | Python 3.13.5: six collection errors, missing LangChain/Gemini, Neo4j and LangGraph packages; asyncio pytest configuration also unavailable. No full-suite pass claimed. |
-| `python -m pytest -q tests/test_care_plans.py tests/test_observations.py tests/test_twin.py` | 10 passed; two warnings about missing asyncio pytest configuration. These exercise schemas, not live persistence. |
-| Ruff | Unavailable in the current interpreter. |
-| Static/document checks | Parsed all 83 tracked Python files; confirmed 12 migrations have one chain/head; checked local links and control characters in all 14 remaining Markdown files (README plus 13 docs); `git diff --check` passed. |
-| Live HTTP, worker, databases, embeddings, Gemini | Not rerun; no server or external service was started. |
+| Environment | `uv` project `.venv`, Python 3.13.5, `uv sync --locked --extra dev` completed. |
+| Regression suite | **58 passed** with `RUN_INTEGRATION_TESTS=1` and cached local embeddings (62.59 seconds). Includes 17 isolated live integration tests; no skips or warnings. |
+| Lint/format | Ruff checks and formatting pass; no suppression of the reported code issues. |
+| Migrations | `alembic upgrade head` applied retry-backoff migration `e9a1b3c5d7f0`; `alembic check` reports no schema drift. |
+| SQL isolation | Live tests create/drop unique `cleanup_test_*` schemas; development source records are preserved. |
+| Recovery/concurrency | Stale claims, concurrent claims/summary refresh, graph rollback, summary rollback, retry delay and rebuild event capture have regression checks. |
+| HTTP/services | A real Uvicorn socket on localhost returned 200 for readiness, summary refresh, semantic search, cited Q&A and twin; PostgreSQL, Neo4j and Redis reported `ok`, twin graph `current`. Temporary server stopped afterwards. |
+| Embeddings/checkpointer | Real cached MiniLM 384-dimensional inference and PostgreSQL checkpoint start/persist/cleanup exercised through the API integration test. |
+| Prescription provider | Deterministic synthetic provider used for upload-to-persisted-draft regression; no new hosted Gemini or clinical extraction accuracy evaluation claimed. |
+| Performance | Query-count regressions prove one observation-prefetch lookup per batch and three fixed queries for paginated latest-plan listing. No load/latency improvement claim from a smoke run. |
 
-Restore an isolated project environment using [README.md](../README.md) before implementing
-Phase 8. The lock snapshot includes an editable Git reference to an older revision.
-Treat it as an environment capture, not a proven clean installation; remove the obsolete
-editable checkout entry when regenerating it for reproducibility.
+Windows application-control restrictions required `DISABLE_SQLALCHEMY_CEXT=1` for these
+commands. One earlier PDF import failure passed on retry; the final suite exercises valid,
+scanned and corrupt PDFs. This is local verification, not a clean-machine or release gate.
 
 ## Next implementation: finish Phase 8
 
-The items below are code-review findings and unpassed gates, not fixes delivered by this
-documentation change. Add reproducing tests before correcting behavior. Do not begin
-Phase 9 until the agreed Phase 8 gates are resolved and reported.
+Completed cleanup does not close Phase 8. Implement and verify these remaining steps in order:
 
-| Priority | Finding and code evidence | Required outcome |
-|---|---|---|
-| P1 | `get_episode_evidence_pack` filters SQL facts by time but fetches the latest active summary without a cutoff. `answer_episode_question` can return it when no source matches. | Historical packs, fallback answers and briefs must not expose later facts. Build the summary from eligible sources or select a valid historical revision; cite every returned assertion. |
-| P1 | `correct_observation` mutates current values; the pack never consults `ObservationCorrection`. | Reconstruct values/timestamps as known at `known_by`, including corrections that move an event across `as_of`. |
-| P1 | `get_episode_pre_visit_brief` selects only currently `approved` plans and current case statuses, although older versions become `superseded`. | Select the effective historical plan and reconstruct case state, or explicitly mark unsupported historical case reconstruction. Preserve `happened_on` in report evidence as well as precision. |
-| P1 | Search does `semantic_query = ... or query` after stripping identity tokens. Full-name stripping also misses partial-name mentions in summaries. | Identity-only queries stay lexical; never re-embed the original identity query. Test partial names, typo names and identifiers. Do not promise general de-identification from exact-string substitution. |
-| P1 | Search returns Neo4j summary/source IDs after verifying patient/episode existence, without validating every source against SQL ownership/current eligibility. | Validate source existence, episode scope, cutoff and revision before returning claims; handle stale/deleted/cross-episode IDs. |
-| P2 | `ClinicianSearchRequest` accepts only `query` and `limit`; no structured time/measurement filters or validated search-intent parsing. | Add the agreed structured filters and bounded intent handling; no generated SQL/Cypher. Prove combined identity/symptom/time/value searches. |
-| P2 | Search has no relevance threshold or explicit ambiguity response; nearest vectors can produce unrelated matches. Response freshness is only `ready/empty` plus generation time. | Define no-match/ambiguity behavior; expose index freshness, gaps, conflicts, coverage/window and truncation. Preserve source/summary/embedding versions. |
-| P2 | Summary writes are multiple Neo4j autocommit statements, deactivating old summaries before activating replacements. Rebuild retains `SearchSummary` nodes. | Verify atomic refresh, concurrent/duplicate refresh, active revision uniqueness, failure recovery and stale/orphan summary reconciliation. |
-| P2 | Evidence-pack queries are unbounded; identity search loads every patient; index initialization runs on searches and refreshes. | Establish bounded retrieval/pagination and measured latency; move index setup out of the query path where appropriate. |
-| P2 | `tests/test_rag.py` contains only redaction and tokenization tests. | Add repeatable integration fixtures and the evaluation matrix below. |
+1. **Structured search:** add typed time, observation-type, unit and value filters, with bounded
+   search-intent handling. Keep queries parameterized; do not generate executable SQL/Cypher.
+2. **Retrieval decisions:** define measured no-match/ambiguity thresholds and richer freshness,
+   coverage/window and conflict metadata. Evaluate partial/typo names and identifier combinations;
+   expand the bounded identity prefilter only when measurements justify it.
+3. **Labeled evaluation:** add multi-patient/multi-episode fictional scenarios; freeze thresholds;
+   measure patient/episode Recall@k and MRR, source correctness, unsupported-answer rates and latency
+   against lexical/structured baselines. Current regression tests are not this relevance benchmark.
+4. **Broader recovery/security matrix:** injection-bearing text, ambiguous/empty queries,
+   overlapping/conflicting evidence, stale/deleted summaries, real dependency outages, process
+   restart during persisted work and recovery from embedding failures. Existing synthetic
+   failure/concurrency regressions remain the baseline, not proof of every outage scenario.
+5. **Phase acceptance:** run the complete clinician search -> selected episode -> evidence/brief
+   flow against the declared dataset and hardware profile, update the Phase 8 evidence report,
+   and advance the ledger only if every agreed gate passes. Historical case reconstruction
+   remains explicitly unsupported unless a transition history is added.
 
-Acceptance work, in order:
+Then proceed through the existing phase definitions below:
 
-1. Restore dependencies and capture a fresh full-suite/lint baseline without changing shared Python.
-2. Fix historical evidence/summary/citation isolation first, with delayed/corrected reports and observations, superseded plans, date-only evidence and current-vs-historical cases.
-3. Complete search filters, identity handling, no-match/ambiguity and explicit freshness/gap metadata.
-4. Create labeled fictional multi-patient/multi-episode fixtures. Measure patient and episode Recall@k/MRR against lexical/structured retrieval; also report source correctness, unsupported answers, cutoffs and latency. Freeze pass thresholds before reporting results.
-5. Exercise injection text, cross-episode leakage, empty/ambiguous queries, overlap/conflicts, duplicate refresh, embedding failure/retry, stale rebuild/deletion, DB/Neo4j outage and worker restart recovery.
-6. Run the real HTTP search -> selected episode -> evidence/brief flow against PostgreSQL/Neo4j and the worker. Record reproducible sanitized evidence in the Phase 8 report, then update this tracker.
+| Phase | Implementation steps remaining |
+|---|---|
+| 9 | Build clinician search/results UI; episode evidence/twin/brief views; uncertainty/freshness and source navigation; verify the browser-to-worker flow. |
+| 10 | Obtain authorized dataset/sample/dictionary; verify units/missingness/licenses; define subject/time splits, leakage checks and persistence baselines. Blocked on dataset access. |
+| 11 | Implement TCN +30/+60-minute forecasts, naive baselines, abstention/coverage, versioned inference and cohort/latency evaluation. Requires Phase 10. |
+| 12 | Implement eligible-week features and CatBoost next-week TIR; compare last-week baseline; verify no next-week leakage and serving parity. Requires Phase 10. |
+| 13 | Add evidence Investigator and Patient Follow-up roles; typed evidence-linked actions, bounded multi-turn follow-up, policy-driven escalation and clinician review. |
+| 14 | Add coordination, lab/appointment adapters, confirmed/idempotent booking recovery, explicit episode completion/outcomes and sandbox verification. Requires connector/policy inputs. |
+| 15 | Integrate the whole fictional journey; model promotion/rollback, retained assessment provenance, real observability/alerts and measured load/outage/restart acceptance. |
+| 16 | Package pinned API/worker/services with Docker/Compose, secrets/volumes/health checks; prove clean-machine install, backup/restore and rollback. Packaging remains last. |
 
 Existing Phase 8 routes: `POST /api/v1/clinician/search`,
 `POST /api/v1/episodes/{episode_id}/search-summary/refresh`,
@@ -140,7 +176,7 @@ contract was not implemented.
 - **Prescription reliability:** async extraction was deferred to Phase 7 in old docs but never implemented. The job-type constraint/dispatcher supports case and reminder jobs only. Add durable document extraction/status/retries as an explicit follow-up before claiming resilient intake. Test blurred/conflicting/incomplete/multipage/injection fixtures and quote/page validity; one synthetic smoke flow is not an accuracy evaluation.
 - **Treatment interpretation:** the twin reports counts/ranges/means, not before/during/after comparisons tied to reported start, overlapping changes or preserved assessment snapshots. Implement descriptive windows and retained assessment provenance with the Phase 13/15 evidence work. Never infer causation.
 - **Workflow completeness:** one patient reply followed by clinician review is implemented. Adaptive multi-turn questions, unanswered/opt-out policies, deadlines/escalation and real notification delivery are not. Allocate these to Phase 13/14 with explicit policy inputs.
-- **Projection lifecycle:** worker transitions to waiting/sent states do not all enqueue graph changes. Verify freshness against SQL for worker-driven changes in the workflow/operations acceptance work.
+- **Projection lifecycle:** worker-driven waiting/sent/failure transitions now enqueue graph changes. Broader real-outage/restart acceptance remains in Phase 8/15.
 - **Episode continuity:** closed status exists in persistence, but no episode-close/outcome API is present. Include explicit completion/outcome transitions in Phase 14/15.
 
 ## Standing constraints and blockers
@@ -150,7 +186,7 @@ contract was not implemented.
 - Dataset archive, dictionary, verified units/missingness, release/license manifest, eligible weeks, participant overlap, compute and promotion thresholds are unresolved. No acquired dataset or trained model artifact is tracked. Do not guess unit conversions or accept access terms on the user's behalf.
 - Existing telehealth, device, notification, appointment and lab contracts/sandboxes have not been supplied. Simulated delivery does not prove a connector works. Clinical review/urgency rules and question/action templates need an owner.
 - Preserve measured/reported/approved/predicted facts, event vs arrival time, original offset/precision, correction history and evidence cutoffs. Missing evidence is unknown. Only clinician approval activates plans; booking changes need patient confirmation and must preserve the old booking until replacement is confirmed.
-- Redis is optional and has no demonstrated runtime requirement here. Earlier local container port limitations are historical, not a current machine inventory.
+- Redis is optional application infrastructure, not the workflow queue. Local `.env` uses the verified host binding `redis://localhost:32768/0`; `.env.example` keeps the standard port.
 - Do not start a server merely to report status. Future phase acceptance requires actual HTTP, database/worker effects, relevant restart/failure tests and regression checks. Docker stays last.
 
 ## Update rules
@@ -167,7 +203,7 @@ Git retains previous plans, provider choices and deleted snapshots.
 - 2026-11-28: baseline through patient/episode, observation foundation and care-plan approval/versioning verified locally; Redis client added. NVIDIA migration evidence is retained as historical only.
 - 2026-11-29: Gemini replaced NVIDIA; prescription draft intake, extended timeline and graph twin verified. Durable case/worker foundation and revised RAG/dashboard roadmap followed.
 - 2026-11-30: approval-driven recurring reminders verified through clinician-entered plans; notifications simulated. Provider text/tool retest and PDF payload regression recorded. Phase 8 core live retrieval flow recorded; full evaluation remained open.
-- 2026-12-02: reviewed source and all docs, consolidated competing plans/memory into this tracker, removed 15 repeated snapshots, retained dated evidence reports, and recorded implementation gaps and current environment limits. No feature phase advanced.
+- 2026-12-02: consolidated competing documentation into this tracker; then restored the locked uv environment, verified/seeding the local services, and implemented the requested code cleanup with 58 passing regressions and real socket HTTP checks. No feature phase advanced; Phase 8 acceptance still remains.
 
 ## Remaining phase contracts
 

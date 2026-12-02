@@ -1,10 +1,10 @@
 """Shared local Hugging Face sentence embedding client."""
 
 import asyncio
+import math
 import threading
 from pathlib import Path
 
-import numpy as np
 from fastembed import TextEmbedding
 
 
@@ -40,10 +40,10 @@ class EmbeddingClient:
     def _embed_one(self, text: str, query: bool) -> list[float]:
         model = self._get_model()
         iterator = model.query_embed([text]) if query else model.passage_embed([text])
-        vector = np.asarray(next(iterator), dtype=np.float32)
-        if vector.shape != (self.dimensions,) or not np.isfinite(vector).all():
+        vector = next(iterator).tolist()
+        if len(vector) != self.dimensions or not all(math.isfinite(value) for value in vector):
             raise ValueError("Embedding model returned an invalid vector.")
-        return vector.tolist()
+        return vector
 
     async def embed_document(self, text: str) -> list[float]:
         return await asyncio.to_thread(self._embed_one, text, False)

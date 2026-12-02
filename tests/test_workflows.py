@@ -8,9 +8,8 @@ from pydantic import ValidationError
 
 from app.models.care_plans import CarePlanContent
 from app.models.workflows import ReminderScheduleCreate
-from app.services.reminder_time import resolve_local_datetime
+from app.services.reminder_time import adjust_for_quiet_hours, resolve_local_datetime
 from app.services.workflow_graph import compile_case_workflow
-from app.services.workflows import _quiet_adjusted_due
 
 
 def test_reminder_schedule_requires_aware_time_valid_timezone_and_paired_quiet_hours():
@@ -44,7 +43,9 @@ def test_quiet_hours_adjust_one_shot_reminder_and_resolve_dst_gap():
             "quiet_hours_end": "07:00",
         }
     )
-    adjusted = _quiet_adjusted_due(payload)
+    adjusted = adjust_for_quiet_hours(
+        payload.due_at, payload.timezone, payload.quiet_hours_start, payload.quiet_hours_end
+    )
     assert adjusted.astimezone(ZoneInfo("America/New_York")).isoformat() == (
         "2026-11-30T07:00:00-05:00"
     )
@@ -60,7 +61,9 @@ def test_quiet_hours_adjust_one_shot_reminder_and_resolve_dst_gap():
             "quiet_hours_end": "02:30",
         }
     )
-    gap_adjusted = _quiet_adjusted_due(dst_gap)
+    gap_adjusted = adjust_for_quiet_hours(
+        dst_gap.due_at, dst_gap.timezone, dst_gap.quiet_hours_start, dst_gap.quiet_hours_end
+    )
     local_adjusted = gap_adjusted.astimezone(ZoneInfo("America/New_York"))
     assert local_adjusted.isoformat() == "2026-03-08T03:00:00-04:00"
     assert adjusted.tzinfo == UTC

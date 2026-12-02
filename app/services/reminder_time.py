@@ -20,13 +20,7 @@ def adjust_for_quiet_hours(
         target_date = due_local.date() + (timedelta(days=1) if local_time >= start else timedelta())
     if not in_quiet:
         return due_at.astimezone(UTC)
-    naive_target = datetime.combine(target_date, end)
-    for minute in range(181):
-        candidate = naive_target + timedelta(minutes=minute)
-        aware = candidate.replace(tzinfo=zone, fold=0)
-        if aware.astimezone(UTC).astimezone(zone).replace(tzinfo=None) == candidate:
-            return aware.astimezone(UTC)
-    raise ValueError("Could not resolve quiet-hour boundary in timezone")
+    return resolve_local_datetime(target_date, end, timezone)
 
 
 def resolve_local_datetime(day, local_time: time, timezone: str) -> datetime:

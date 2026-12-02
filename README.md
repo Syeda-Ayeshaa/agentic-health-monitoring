@@ -11,9 +11,10 @@ provide supporting detail; they do not maintain parallel progress checklists.
 ## Local development (PowerShell)
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e '.[dev]'
-Copy-Item .env.example .env
+uv sync --locked --extra dev --python 3.13
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Supported pure-Python fallback for Windows hosts blocking SQLAlchemy's native extension.
+$env:DISABLE_SQLALCHEMY_CEXT = "1"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log --loop app.core.asyncio_compat:create_selector_event_loop
 ```
 
@@ -42,7 +43,7 @@ tests/
 
 Clients are created once per application worker in the FastAPI lifespan and closed
 on shutdown, including partial startup failures. Use `get_clients`,
-`get_postgres_session`, `get_neo4j_driver`, and `get_llm` dependencies rather than
+`get_postgres_session`, and `get_llm` dependencies rather than
 constructing clients in service methods. PostgreSQL sessions are per request;
 services own transactions with `async with session.begin():`.
 
@@ -127,6 +128,33 @@ message. Validation errors omit submitted values.
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-`requirements.lock.txt` is a historical environment snapshot and includes an editable
-Git dependency pinned to an older checkout. Prefer the local install above; regenerate
-the snapshot without that editable entry before using it for a reproducible installation.
+`uv.lock` is the dependency source for reproducible installation; `uv sync --locked --extra dev`
+installs the local checkout. After deliberately changing dependencies, run `uv lock` and
+`uv sync --locked --extra dev`. The obsolete editable Git snapshot was removed.
+
+Enable the isolated local-service regression tests explicitly:
+
+```powershell
+$env:RUN_INTEGRATION_TESTS = "1"
+$env:HF_HUB_OFFLINE = "1" # After the first embedding model download.
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+These tests create and drop unique `cleanup_test_*` PostgreSQL schemas, create fictional
+Neo4j records with unique IDs, and remove only their own graph records. They require working
+PostgreSQL, Neo4j and Redis URLs in `.env` and permission to create SQL schemas. The real
+384-dimensional local embedding model is exercised; prescription provider responses are
+synthetic. No hosted Gemini request is made by the test suite.
+
+Redis reads `REDIS_URL` from `.env`. Match its port to the running Redis service (the current
+local container publishes port 32768); the example defaults to the standard port 6379.
+Graph constraints/indexes initialize at process startup. The retry-backoff migration must
+be applied before running the updated API or worker.
+
+Evidence packs use SQL facts and reconstruct corrected observations at `known_by` before
+applying `as_of`. They return at most 500 records per source type with explicit truncation
+warnings. Historical briefs omit case states with an explicit warning because historical
+workflow-state reconstruction is not implemented. Q&A abstains without matching eligible
+citations. Care-plan/reminder list routes accept bounded `limit` and `offset` parameters.
+Identity candidate discovery is bounded; truncation is reported. Search narratives are
+regenerated from SQL eligibility checks rather than trusting indexed prose.

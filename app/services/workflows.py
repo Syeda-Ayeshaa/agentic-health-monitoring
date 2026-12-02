@@ -219,6 +219,7 @@ async def decide_case(
                 409,
             )
         decision = WorkflowCaseDecision(
+            id=uuid4(),
             case_id=case_id,
             decision=data.decision,
             notes=data.notes,
@@ -243,22 +244,15 @@ async def decide_case(
     return case, decision
 
 
-def _quiet_adjusted_due(data: ReminderScheduleCreate) -> datetime:
-    return adjust_for_quiet_hours(
-        data.due_at,
-        data.timezone,
-        data.quiet_hours_start,
-        data.quiet_hours_end,
-    )
-
-
 async def create_reminder(
     session: AsyncSession,
     episode_id: UUID,
     data: ReminderScheduleCreate,
     request_id: str,
 ) -> Reminder:
-    scheduled_at = _quiet_adjusted_due(data)
+    scheduled_at = adjust_for_quiet_hours(
+        data.due_at, data.timezone, data.quiet_hours_start, data.quiet_hours_end
+    )
     async with session.begin():
         duplicate = await session.scalar(
             select(Reminder).where(Reminder.idempotency_key == data.idempotency_key)
@@ -350,20 +344,24 @@ async def create_reminder(
     return reminder
 
 
-async def list_episode_reminders(session: AsyncSession, episode_id: UUID) -> list[Reminder]:
+async def list_episode_reminders(
+    session: AsyncSession, episode_id: UUID, limit: int = 100, offset: int = 0
+) -> list[Reminder]:
     if await session.scalar(select(Episode.id).where(Episode.id == episode_id)) is None:
         raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
     return list(
         await session.scalars(
             select(Reminder)
             .where(Reminder.episode_id == episode_id)
-            .order_by(Reminder.scheduled_at)
+            .order_by(Reminder.scheduled_at, Reminder.id)
+            .limit(limit)
+            .offset(offset)
         )
     )
 
 
 async def list_episode_reminder_schedules(
-    session: AsyncSession, episode_id: UUID
+    session: AsyncSession, episode_id: UUID, limit: int = 100, offset: int = 0
 ) -> list[ReminderSchedule]:
     if await session.scalar(select(Episode.id).where(Episode.id == episode_id)) is None:
         raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
@@ -375,7 +373,10 @@ async def list_episode_reminder_schedules(
                 ReminderSchedule.created_at,
                 ReminderSchedule.source_type,
                 ReminderSchedule.source_index,
+                ReminderSchedule.id,
             )
+            .limit(limit)
+            .offset(offset)
         )
     )
 
@@ -491,6 +492,8 @@ async def claim_workflow_job(
                 }:
                     case.status = "failed"
                     case.version += 1
+                    case.updated_at = now
+                    _enqueue_graph_event(session, case.episode_id, "workflow_case.failed", case.id)
             elif expired.job_type == "reminder.deliver":
                 reminder = await session.get(
                     Reminder,
@@ -499,6 +502,9 @@ async def claim_workflow_job(
                 )
                 if reminder and reminder.status not in {"sent", "acknowledged", "cancelled"}:
                     reminder.status = "failed"
+                    _enqueue_graph_event(
+                        session, reminder.episode_id, "reminder.failed", reminder.id
+                    )
         job = await session.scalar(
             select(WorkflowJob)
             .where(
@@ -526,6 +532,7 @@ async def claim_workflow_job(
             "payload": job.payload,
             "attempts": job.attempts,
             "max_attempts": job.max_attempts,
+            "worker_id": worker_id,
         }
 
 
@@ -560,6 +567,7 @@ async def _run_case_start(
             case.status = "waiting_patient"
             case.version += 1
             case.updated_at = datetime.now(UTC)
+            _enqueue_graph_event(session, case.episode_id, "workflow_case.updated", case.id)
 
 
 async def _run_case_resume(
@@ -589,6 +597,7 @@ async def _run_case_resume(
             case.status = "waiting_clinician"
             case.version += 1
             case.updated_at = datetime.now(UTC)
+            _enqueue_graph_event(session, case.episode_id, "workflow_case.updated", case.id)
 
 
 async def _run_reminder_delivery(
@@ -608,6 +617,7 @@ async def _run_reminder_delivery(
             or (plan.effective_until is not None and plan.effective_until <= now)
         ):
             reminder.status = "cancelled"
+            _enqueue_graph_event(session, reminder.episode_id, "reminder.cancelled", reminder.id)
             return
         stmt = (
             insert(NotificationDelivery)
@@ -617,26 +627,37 @@ async def _run_reminder_delivery(
         await session.execute(stmt)
         reminder.status = "sent"
         reminder.sent_at = now
+        _enqueue_graph_event(session, reminder.episode_id, "reminder.sent", reminder.id)
 
 
-async def _complete_job(sessions: async_sessionmaker[AsyncSession], job_id: UUID) -> None:
+def _owns_job(record: WorkflowJob | None, job: dict) -> bool:
+    return bool(
+        record
+        and record.status == "processing"
+        and record.claimed_by == job["worker_id"]
+        and record.attempts == job["attempts"]
+    )
+
+
+async def _complete_job(sessions: async_sessionmaker[AsyncSession], job: dict) -> bool:
     async with sessions() as session, session.begin():
-        job = await session.get(WorkflowJob, job_id, with_for_update=True)
-        if job:
-            job.status = "succeeded"
-            job.claimed_at = None
-            job.claimed_by = None
-            job.last_error = None
-            job.completed_at = datetime.now(UTC)
+        record = await session.get(WorkflowJob, job["id"], with_for_update=True)
+        if not _owns_job(record, job):
+            return False
+        record.status = "succeeded"
+        record.claimed_at = None
+        record.claimed_by = None
+        record.last_error = None
+        record.completed_at = datetime.now(UTC)
+        return True
 
 
-async def _heartbeat_job(
-    sessions: async_sessionmaker[AsyncSession], job_id: UUID, worker_id: str
-) -> None:
+async def _heartbeat_job(sessions: async_sessionmaker[AsyncSession], job: dict) -> None:
     async with sessions() as session, session.begin():
-        job = await session.get(WorkflowJob, job_id, with_for_update=True)
-        if job and job.status == "processing" and job.claimed_by == worker_id:
-            job.claimed_at = datetime.now(UTC)
+        record = await session.get(WorkflowJob, job["id"], with_for_update=True)
+        if not _owns_job(record, job):
+            raise RuntimeError("Workflow job claim was lost")
+        record.claimed_at = datetime.now(UTC)
 
 
 async def _fail_job(sessions: async_sessionmaker[AsyncSession], job: dict, exc: Exception) -> None:
@@ -644,7 +665,7 @@ async def _fail_job(sessions: async_sessionmaker[AsyncSession], job: dict, exc: 
     terminal = job["attempts"] >= job["max_attempts"]
     async with sessions() as session, session.begin():
         record = await session.get(WorkflowJob, job["id"], with_for_update=True)
-        if record is None:
+        if not _owns_job(record, job):
             return
         record.status = "dead_letter" if terminal else "pending"
         record.available_at = now + timedelta(seconds=min(300, 2 ** job["attempts"]))
@@ -657,12 +678,15 @@ async def _fail_job(sessions: async_sessionmaker[AsyncSession], job: dict, exc: 
             if case and case.status not in {"resolved", "monitoring", "follow_up_requested"}:
                 case.status = "failed"
                 case.version += 1
+                case.updated_at = now
+                _enqueue_graph_event(session, case.episode_id, "workflow_case.failed", case.id)
         elif terminal and record.job_type == "reminder.deliver":
             reminder = await session.get(
                 Reminder, UUID(record.payload["reminder_id"]), with_for_update=True
             )
             if reminder and reminder.status not in {"sent", "acknowledged", "cancelled"}:
                 reminder.status = "failed"
+                _enqueue_graph_event(session, reminder.episode_id, "reminder.failed", reminder.id)
 
 
 async def process_one_workflow_job(
@@ -685,10 +709,9 @@ async def process_one_workflow_job(
             try:
                 await asyncio.wait_for(heartbeat_stop.wait(), timeout=JOB_LEASE.total_seconds() / 3)
             except TimeoutError:
-                await _heartbeat_job(sessions, job["id"], worker_id)
+                await _heartbeat_job(sessions, job)
 
-    heartbeat_task = asyncio.create_task(heartbeat_loop())
-    try:
+    async def execute_job() -> None:
         if job["job_type"] == "case.start":
             await _run_case_start(sessions, checkpointer, UUID(job["payload"]["case_id"]))
         elif job["job_type"] == "case.resume":
@@ -699,24 +722,32 @@ async def process_one_workflow_job(
             await expand_reminder_schedule(sessions, UUID(job["payload"]["schedule_id"]))
         else:
             raise ValueError("Unsupported workflow job type")
-        await _complete_job(sessions, job["id"])
-        logger.info(
-            "Workflow job completed",
-            extra={"job_id": str(job["id"]), "job_type": job["job_type"]},
+
+    heartbeat_task = asyncio.create_task(heartbeat_loop())
+    work_task = asyncio.create_task(execute_job())
+    try:
+        done, _ = await asyncio.wait(
+            {work_task, heartbeat_task}, return_when=asyncio.FIRST_COMPLETED
         )
+        if heartbeat_task in done:
+            await heartbeat_task
+        await work_task
+        if not await _complete_job(sessions, job):
+            raise RuntimeError("Workflow job claim was lost before completion")
+        logger.info("Workflow job completed", extra={"job_type": job["job_type"]})
     except Exception as exc:
+        work_task.cancel()
+        await asyncio.gather(work_task, return_exceptions=True)
         await _fail_job(sessions, job, exc)
         logger.warning(
             "Workflow job failed",
-            extra={
-                "job_id": str(job["id"]),
-                "job_type": job["job_type"],
-                "error_code": type(exc).__name__,
-            },
+            extra={"job_type": job["job_type"], "error_code": type(exc).__name__},
         )
     finally:
         heartbeat_stop.set()
-        await heartbeat_task
+        work_task.cancel()
+        heartbeat_task.cancel()
+        await asyncio.gather(work_task, heartbeat_task, return_exceptions=True)
     return True
 
 
@@ -738,7 +769,7 @@ async def run_worker(
                 graph_result = await process_graph_outbox(
                     sessions, driver, neo4j_database, graph_batch_size, embeddings
                 )
-                processed = processed or bool(graph_result["processed"] or graph_result["failed"])
+                processed = processed or bool(graph_result["processed"])
             except Exception as exc:
                 logger.warning(
                     "Workflow worker graph projection failed",

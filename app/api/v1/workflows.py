@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_postgres_session
@@ -151,11 +151,13 @@ async def schedule_episode_reminder(
 )
 async def read_episode_reminders(
     episode_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_postgres_session),
 ) -> list[ReminderResponse]:
     return [
         ReminderResponse.model_validate(item)
-        for item in await list_episode_reminders(session, episode_id)
+        for item in await list_episode_reminders(session, episode_id, limit, offset)
     ]
 
 
@@ -166,11 +168,13 @@ async def read_episode_reminders(
 )
 async def read_episode_reminder_schedules(
     episode_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_postgres_session),
 ) -> list[ReminderScheduleResponse]:
     return [
         ReminderScheduleResponse.model_validate(item)
-        for item in await list_episode_reminder_schedules(session, episode_id)
+        for item in await list_episode_reminder_schedules(session, episode_id, limit, offset)
     ]
 
 

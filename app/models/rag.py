@@ -22,12 +22,15 @@ class SearchCandidate(BaseModel):
     match_reasons: list[str]
     source_ids: list[UUID]
     summary_generated_at: datetime
+    evidence_truncated: bool = False
+    index_generated_at: datetime | None = None
 
 
 class ClinicianSearchResponse(BaseModel):
     query: str
     candidates: list[SearchCandidate]
     semantic_index_status: Literal["ready", "empty"]
+    identity_candidates_truncated: bool = False
 
 
 class EvidenceSource(BaseModel):
@@ -45,6 +48,9 @@ class EpisodeEvidencePack(BaseModel):
     known_by: datetime
     summary: str | None
     sources: list[EvidenceSource]
+    truncated: bool = False
+    source_limit_per_type: int = 500
+    warnings: list[str] = Field(default_factory=list)
 
     @field_validator("as_of", "known_by")
     @classmethod
@@ -68,6 +74,7 @@ class EpisodeQuestionResponse(BaseModel):
     citations: list[EvidenceSource]
     as_of: datetime
     known_by: datetime
+    truncated: bool = False
 
 
 class EpisodePreVisitBrief(BaseModel):
@@ -80,3 +87,5 @@ class EpisodePreVisitBrief(BaseModel):
     open_cases: list[dict]
     evidence_source_count: int
     source_ids: list[UUID]
+    truncated: bool = False
+    warnings: list[str] = Field(default_factory=list)

@@ -10,3 +10,5 @@ var/prescriptions/
 var/embeddings/
 .coverage
 htmlcov/
+
+.uv-cache/

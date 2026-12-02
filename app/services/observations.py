@@ -27,6 +27,7 @@ def _same_payload(existing: Observation, item) -> bool:
         and existing.source_device == item.source_device
         and existing.quality_flags == item.quality_flags
         and existing.metadata_json == item.metadata
+        and existing.time_precision == item.time_precision
     )
 
 
@@ -53,6 +54,18 @@ async def ingest_observation_batch(
                 ErrorCode.RESOURCE_CONFLICT, "Cannot add observations to a closed episode.", 409
             )
 
+        existing_by_id = {
+            row.source_event_id: row
+            for row in await session.scalars(
+                select(Observation).where(
+                    Observation.patient_id == episode.patient_id,
+                    Observation.source == batch.source,
+                    Observation.source_event_id.in_(
+                        [item.source_event_id for item in batch.observations]
+                    ),
+                )
+            )
+        }
         for item in batch.observations:
             _reject_future(item.observed_at)
             previous = seen.get(item.source_event_id)
@@ -66,13 +79,7 @@ async def ingest_observation_batch(
                 duplicate_count += 1
                 continue
             seen[item.source_event_id] = item
-            existing = await session.scalar(
-                select(Observation).where(
-                    Observation.patient_id == episode.patient_id,
-                    Observation.source == batch.source,
-                    Observation.source_event_id == item.source_event_id,
-                )
-            )
+            existing = existing_by_id.get(item.source_event_id)
             if existing is not None:
                 if not _same_payload(existing, item):
                     raise AppError(
@@ -263,7 +270,7 @@ def _timeline_report(row: PatientReport) -> dict:
         "original_text": row.original_text,
         "details": row.details,
         "happened_on": row.happened_on,
-        "observed_offset_minutes": row.happened_offset_minutes,
+        "report_offset_minutes": row.happened_offset_minutes,
         "report_time_precision": row.time_precision,
     }
 
@@ -443,3 +450,22 @@ async def list_observation_corrections(
         .order_by(ObservationCorrection.corrected_at, ObservationCorrection.id)
     )
     return list(rows)
+
+
+async def get_observation_statistics(session: AsyncSession, episode_id: UUID):
+    return list(
+        await session.execute(
+            select(
+                Observation.observation_type,
+                Observation.unit,
+                func.count(Observation.id),
+                func.min(Observation.observed_at),
+                func.max(Observation.observed_at),
+                func.min(Observation.value),
+                func.max(Observation.value),
+                func.avg(Observation.value),
+            )
+            .where(Observation.episode_id == episode_id)
+            .group_by(Observation.observation_type, Observation.unit)
+        )
+    )

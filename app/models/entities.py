@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -104,6 +104,9 @@ class GraphOutboxEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -206,7 +209,7 @@ class PatientReport(Base):
     )
     happened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     happened_offset_minutes: Mapped[int | None] = mapped_column(Integer)
-    happened_on: Mapped[datetime | None] = mapped_column(Date)
+    happened_on: Mapped[date | None] = mapped_column(Date)
     time_precision: Mapped[str] = mapped_column(String(16), nullable=False)
     reported_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
