@@ -158,3 +158,19 @@ workflow-state reconstruction is not implemented. Q&A abstains without matching 
 citations. Care-plan/reminder list routes accept bounded `limit` and `offset` parameters.
 Identity candidate discovery is bounded; truncation is reported. Search narratives are
 regenerated from SQL eligibility checks rather than trusting indexed prose.
+
+
+### Research notebooks
+
+Use the **main project environment** for `machine-learning/`:
+
+```powershell
+uv sync --locked --extra dev --extra research
+.\.venv\Scripts\python.exe machine-learning\run_notebooks.py
+```
+
+In VS Code select the repository `.venv` Python kernel. `01_data_exploration.ipynb`
+streams the supplied files and retains audit tables/plots; `explore_data.py` contains
+its read-only audit helpers. `02_model_choices.ipynb` explains model alternatives.
+No cleaning, imputation or model fitting runs. Full-column scans may take several minutes.
+Dataset files remain in ignored `data/`; notebook outputs contain aggregate research diagnostics.

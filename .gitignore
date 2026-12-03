@@ -12,3 +12,4 @@ var/embeddings/
 htmlcov/
 
 .uv-cache/
+data/

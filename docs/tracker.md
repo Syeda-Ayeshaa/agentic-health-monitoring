@@ -11,7 +11,7 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 ## How much is done
 
 **9 of 17 phases have verification for the localhost fictional-data scope;
-8 later phases have not started.** That is 53% of phases
+Phase 10 exploration is in progress; 7 later phases have not started.** That is 53% of phases
 verified, not 47% of engineering effort or production readiness. Forecasting, the three
 clinical agent roles, the clinician UI, and real integration work are still substantial.
 
@@ -26,8 +26,8 @@ clinical agent roles, the clinician UI, and real integration work are still subs
 | 6 | Graph projection and deterministic twin | VERIFIED | [Report](phase_reports/phase-06.md). Current aggregates and sampled evidence, not historical assessment reconstruction or treatment comparison. |
 | 7 | Durable cases, waits, recurring reminders | VERIFIED | [Report](phase_reports/phase-07.md). Explicit approved schedules activate automatically; delivery is simulated. No extraction job handler. |
 | 8 | Hybrid discovery, evidence packs, Q&A | VERIFIED | [Report](phase_reports/phase-08.md). Typed filters, decisions/metadata, four-query fictional relevance check, image HTTP flow and local recovery/restart checks pass. Small fixture only; no clinical or scale claim. |
-| 9 | Clinician search/dashboard | NOT_STARTED | No frontend source in this repository. Finish Phase 8 first. |
-| 10 | Research pipeline and forecast baselines | NOT_STARTED | Blocked by authorized dataset/sample/dictionary access. |
+| 9 | Clinician search/dashboard | NOT_STARTED | Deferred by user direction until backend data/ML work. No frontend source in this repository. |
+| 10 | Research pipeline and forecast baselines | IN_PROGRESS | Local raw Loop and harmonized Parquet files acquired; read-only exploration notebooks underway. Transformations, provenance reconciliation, baseline evaluation and forecast APIs remain. |
 | 11 | TCN +30/+60-minute forecasts | NOT_STARTED | Depends on Phase 10; no training/serving code or model artifact. |
 | 12 | CatBoost next-week TIR | NOT_STARTED | Depends on Phase 10 and eligible consecutive weeks. |
 | 13 | Investigator and Patient Follow-up Agent | NOT_STARTED | Factory and a wait graph exist; these clinical reasoning roles do not. |
@@ -163,9 +163,12 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 - SQLAlchemy 2.1.9 was rebuilt without native extensions under Windows application control.
   PDF verification remains deferred by user direction; no PDF support removal or fake pass.
 
-## Next implementation: Phase 9
+## Next implementation: Phase 10; Phase 9 deferred
 
-Build the clinician search/dashboard UI against the verified Phase 8 contracts. The Phase 8
+By user direction, finish backend data/ML before the clinician dashboard. Research notebooks
+live in `machine-learning/` and use the main `.venv` with the `research` extra.
+No cleaning, imputation, split assignment or training is applied by the exploration notebook.
+Phase 9 is deferred. The Phase 8
 local fictional-data scope is accepted; wider relevance cohorts, sustained load, full service
 shutdown/restart and crash-during-work matrices remain Phase 15 operations acceptance.
 Historical case reconstruction remains explicitly unavailable. No real clinical deployment,
@@ -176,7 +179,7 @@ Then proceed through the existing phase definitions below:
 | Phase | Implementation steps remaining |
 |---|---|
 | 9 | Build clinician search/results UI; episode evidence/twin/brief views; uncertainty/freshness and source navigation; verify the browser-to-worker flow. |
-| 10 | Obtain authorized dataset/sample/dictionary; verify units/missingness/licenses; define subject/time splits, leakage checks and persistence baselines. Blocked on dataset access. |
+| 10 | Audit acquired local datasets and their provenance/units/missingness/licenses; define subject/time splits, leakage checks and persistence baselines. |
 | 11 | Implement TCN +30/+60-minute forecasts, naive baselines, abstention/coverage, versioned inference and cohort/latency evaluation. Requires Phase 10. |
 | 12 | Implement eligible-week features and CatBoost next-week TIR; compare last-week baseline; verify no next-week leakage and serving parity. Requires Phase 10. |
 | 13 | Add evidence Investigator and Patient Follow-up roles; typed evidence-linked actions, bounded multi-turn follow-up, policy-driven escalation and clinician review. |
@@ -204,7 +207,7 @@ contract was not implemented.
 
 - Keep Python/FastAPI, PostgreSQL, Neo4j, LangChain/LangGraph, and the two selected quantitative models. Keep application entry/configuration inside `app/`; reuse lifespan clients and the shared agent factory. Preserve typed API errors, request IDs, safe JSON logs and bounded metrics.
 - Localhost and fictional records only. Authentication/users/tenants/consent APIs were excluded by user direction. Revisit identity, clinician scope, consent and audit before real records or external clinical deployment. Supplied actor references are not authentication.
-- Dataset archive, dictionary, verified units/missingness, release/license manifest, eligible weeks, participant overlap, compute and promotion thresholds are unresolved. No acquired dataset or trained model artifact is tracked. Do not guess unit conversions or accept access terms on the user's behalf.
+- Exact dataset release/provenance, harmonized units/missingness semantics, license manifest, full-cohort eligible weeks, cross-study participant overlap and promotion thresholds remain unresolved. Local datasets are now present in ignored `data/`; no trained model artifact exists. Do not guess unit conversions or accept access terms on the user's behalf.
 - Existing telehealth, device, notification, appointment and lab contracts/sandboxes have not been supplied. Simulated delivery does not prove a connector works. Clinical review/urgency rules and question/action templates need an owner.
 - Preserve measured/reported/approved/predicted facts, event vs arrival time, original offset/precision, correction history and evidence cutoffs. Missing evidence is unknown. Only clinician approval activates plans; booking changes need patient confirmation and must preserve the old booking until replacement is confirmed.
 - Redis is optional application infrastructure, not the workflow queue. Local `.env` uses the verified host binding `redis://localhost:32768/0`; `.env.example` keeps the standard port.
@@ -320,3 +323,35 @@ authentication, consent, booking or model codes as implemented. Long operations 
 return 202 with a stable status resource and bounded retry/review states. Insufficient
 forecast evidence should return explicit abstention/unavailable reasons and coverage,
 not invented estimates or an ordinary missing-history 422.
+
+
+## Phase 10 exploration workspace (2026-12-02)
+
+- `machine-learning/01_data_exploration.ipynb`: read-only full-column Parquet audit,
+  raw Loop documentation/samples, subject overlap, sampled temporal/window diagnostics,
+  plots and proposed transformation policies. No normalized dataset, imputation, partition
+  assignment, training or forecast API is created by this work.
+- `machine-learning/explore_data.py`: streaming audit helpers with synthetic self-checks;
+  no optional Arrow Acero dependency. Main `.venv` only; nested research environment removed.
+- `machine-learning/02_model_choices.ipynb`: sourced TCN/CatBoost rationale and alternative
+  experiments (PatchTST, TFT, Chronos, TiDE and simpler baselines). No model downloaded/trained.
+- `machine-learning/run_notebooks.py`: executes and saves notebook outputs using the exact
+  main-environment interpreter. Install with `uv sync --locked --extra dev --extra research`.
+  Research dependencies are optional, recorded in `pyproject.toml`/`uv.lock`; pandas 2.x
+  avoids the native dependency rejected by Windows application control in pandas 3.x.
+- Whole-file membership audit: 132,811,004 training rows + 22,069,548 test rows; 1,912
+  distinct study/subject identities; 169 shared across supplied files (76 Loop). A new
+  patient-independent protocol is needed before fitting. The publisher protocol remains distinct.
+- Three selected Loop histories: 252,903 rows, median spacing 300 seconds, zero duplicate
+  timestamps/conflicting glucose timestamps in this sample. Longest glucose gaps approximately
+  381/118/144 hours. Sample contains 124 complete elapsed weekly blocks; an illustrative 80%
+  gate yields 117 passing blocks and 109 adjacent pairs. These are not whole-cohort estimates
+  or a frozen training policy. Raw/harmonized reconciliation and full temporal audit remain open.
+- Validation: final execution completed all 8 code cells without errors; 2 embedded plots
+  inspected; both notebook schemas valid; synthetic audit checks and Ruff pass.
+  Main environment compatibility check: 139 installed packages compatible. Phase 10 remains
+  IN_PROGRESS; next implement transformations only after resolving the recorded provenance gates.
+
+- Full-column findings: Loop CGM null fractions are 11.25% (supplied train) and 7.69%
+  (supplied test). Exactly four negative numeric observations were found, all HUPA-UCM
+  training bolus values (minimum -3); none were corrected. These remain provenance questions.
