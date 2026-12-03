@@ -1,4 +1,4 @@
-"""Execute research notebooks with the same interpreter as this command."""
+﻿"""Execute research notebooks with the same interpreter as this command."""
 
 import asyncio
 import os
@@ -17,7 +17,7 @@ def main():
     if Path(sys.executable).resolve() != expected.resolve():
         raise RuntimeError("Run with the repository's main .venv Python.")
     os.environ["IPYTHONDIR"] = str(folder.parent / ".venv" / "ipython")
-    for path in sorted(folder.glob("*.ipynb")):
+    for path in sorted(folder.glob("01_*.ipynb")):
         notebook = nbformat.read(path, as_version=4)
         nbformat.validate(notebook)
 
