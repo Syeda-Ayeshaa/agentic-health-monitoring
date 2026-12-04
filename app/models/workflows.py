@@ -23,12 +23,21 @@ class WorkflowCaseReplyCreate(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
 
 
-class WorkflowCaseDecisionCreate(BaseModel):
+class CaseReviewCompletion(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    decision: Literal["review_complete", "continue_monitoring", "request_follow_up"]
     recorded_by: str = Field(min_length=1, max_length=128)
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class WorkflowCaseDecisionCreate(CaseReviewCompletion):
+    decision: Literal["review_complete", "continue_monitoring", "request_follow_up"]
+
+
+class ReminderSubscription(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class WorkflowCaseReplyResponse(BaseModel):

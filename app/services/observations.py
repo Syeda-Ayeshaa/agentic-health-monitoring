@@ -16,6 +16,7 @@ from app.models.entities import (
 )
 from app.models.observations import ObservationBatch, PatientReportCreate
 from app.models.observations import ObservationCorrection as CorrectionInput
+from app.services.episodes import require_open_episode
 from app.services.forecast import queue_forecasts
 
 
@@ -48,7 +49,9 @@ async def ingest_observation_batch(
     seen: dict[str, object] = {}
     signals = set()
     async with session.begin():
-        episode = await session.scalar(select(Episode).where(Episode.id == episode_id))
+        episode = await session.scalar(
+            select(Episode).where(Episode.id == episode_id).with_for_update()
+        )
         if episode is None:
             raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
         if episode.status != "open":
@@ -179,7 +182,9 @@ async def create_patient_report(
     session: AsyncSession, episode_id: UUID, report: PatientReportCreate, request_id: str
 ) -> PatientReport:
     async with session.begin():
-        episode = await session.scalar(select(Episode).where(Episode.id == episode_id))
+        episode = await session.scalar(
+            select(Episode).where(Episode.id == episode_id).with_for_update()
+        )
         if episode is None:
             raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
         if episode.status != "open":
@@ -393,6 +398,7 @@ async def correct_observation(
         )
         if row is None:
             raise AppError(ErrorCode.NOT_FOUND, "Observation not found.", 404)
+        await require_open_episode(session, row.episode_id)
         if correction.observed_at:
             _reject_future(correction.observed_at)
         previous = _observation_snapshot(row)

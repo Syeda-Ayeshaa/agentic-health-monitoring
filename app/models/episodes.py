@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class EpisodeCreate(BaseModel):
@@ -16,6 +16,13 @@ class EpisodeCreate(BaseModel):
         return value
 
 
+class EpisodeClose(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    outcome: str = Field(min_length=1, max_length=1000)
+    recorded_by: str = Field(min_length=1, max_length=160)
+
+
 class EpisodeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -24,5 +31,6 @@ class EpisodeResponse(BaseModel):
     status: str
     opened_at: datetime
     closed_at: datetime | None
+    closure_outcome: str | None
     version: int
     created_at: datetime

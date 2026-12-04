@@ -1093,3 +1093,136 @@ asyncio.run(main())
     await initialize_rag_indexes(driver, database, 384)
     result = await process_graph_outbox(db.sessions, driver, database, embeddings=Embeddings())
     assert result["processed"] == 1 and result["failed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_phase14_medication_subscription_course_review_and_closure(db, monkeypatch):
+    import httpx
+    from fastapi import FastAPI, Request
+
+    from app.api.dependencies import get_postgres_session
+    from app.api.v1 import care_plans, episodes, observations, workflows
+    from app.core.errors import register_exception_handlers
+    from app.models.entities import Reminder, ReminderSchedule, WorkflowCase
+    from app.services import workflows as worker
+    from app.services.reminder_schedules import review_medication_course
+
+    app = FastAPI()
+    register_exception_handlers(app)
+    for router in (
+        episodes.router,
+        observations.router,
+        workflows.episode_router,
+        workflows.case_router,
+        care_plans.episode_router,
+        care_plans.care_plan_router,
+    ):
+        app.include_router(router)
+
+    @app.middleware("http")
+    async def request_id(request: Request, call_next):
+        request.state.request_id = str(uuid4())
+        return await call_next(request)
+
+    async def session_override():
+        async with db.sessions() as session:
+            yield session
+
+    app.dependency_overrides[get_postgres_session] = session_override
+    prefix = f"/episodes/{db.episode.id}"
+    subscription = f"{prefix}/reminder-subscription"
+    now = datetime.now(UTC)
+    end = now.date() + timedelta(days=1)
+    medication = {
+        "medication_name": "Demo medication",
+        "reminder_schedule": {
+            "frequency": "daily",
+            "local_times": ["12:00"],
+            "timezone": "UTC",
+            "end_date": end.isoformat(),
+        },
+    }
+    draft = {"title": "Fictional course", "content": {"medications": [medication]}}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(f"{prefix}/care-plans", json=draft)
+        assert response.status_code == 201, response.text
+        plan_path = "/care-plans/" + response.json()["id"]
+        assert (await client.get(f"{prefix}/reminder-schedules")).json() == []
+        response = await client.put(subscription, json={"enabled": True})
+        assert response.json() == {"enabled": True}
+        assert (await client.get(subscription + "/messages")).json() == []
+        approve = {"version_number": 1, "expected_active_version": 0, "approved_by": "demo"}
+        assert (await client.post(plan_path + "/approve", json=approve)).status_code == 200
+        assert await worker.process_one_workflow_job(db.sessions, MemorySaver())
+        async with db.sessions() as session:
+            schedule = await session.scalar(select(ReminderSchedule))
+            reminder = await session.scalar(select(Reminder).order_by(Reminder.scheduled_at))
+            review_job = await session.scalar(
+                select(WorkflowJob).where(WorkflowJob.job_type == "medication.course_review")
+            )
+            assert review_job.available_at.date() == end + timedelta(days=1)
+        await worker._run_reminder_delivery(db.sessions, reminder.id)
+        assert len((await client.get(subscription + "/messages")).json()) == 1
+        assert (await client.put(subscription, json={"enabled": False})).status_code == 200
+        assert (await client.get(subscription + "/messages")).json() == []
+        await review_medication_course(db.sessions, schedule.id, now=now)
+        assert (await client.get(f"{prefix}/cases")).json() == []
+
+        async def run_course_due(sessions, schedule_id):
+            await review_medication_course(sessions, schedule_id, now=review_job.available_at)
+
+        monkeypatch.setattr(worker, "review_medication_course", run_course_due)
+        async with db.sessions.begin() as session:
+            row = await session.get(WorkflowJob, review_job.id)
+            row.available_at = now - timedelta(minutes=1)
+        assert await worker.process_one_workflow_job(db.sessions, MemorySaver())
+        await run_course_due(db.sessions, schedule.id)
+        (case,) = (await client.get(f"{prefix}/cases")).json()
+        assert case["case_type"] == "medication_course_review"
+        assert case["status"] == "waiting_clinician"
+        response = await client.post(
+            f"/cases/{case['id']}/review-completion", json={"recorded_by": "demo"}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "resolved"
+        schedules = (await client.get(f"{prefix}/reminder-schedules")).json()
+        assert len(schedules) == 1
+
+        replacement = {**draft, "expected_latest_version": 1}
+        assert (await client.post(plan_path + "/versions", json=replacement)).status_code == 201
+        assert len((await client.get(f"{prefix}/reminder-schedules")).json()) == 1
+        assert (
+            await client.post(
+                plan_path + "/approve",
+                json={**approve, "version_number": 2, "expected_active_version": 1},
+            )
+        ).status_code == 200
+        assert len((await client.get(f"{prefix}/reminder-schedules")).json()) == 2
+        response = await client.post(
+            f"{prefix}/close", json={"outcome": "Course reviewed", "recorded_by": "demo"}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "closed"
+        assert response.json()["closure_outcome"] == "Course reviewed"
+        assert (
+            await client.post(
+                f"{prefix}/observations/batches", json=batch().model_dump(mode="json")
+            )
+        ).status_code == 409
+        assert (
+            await client.post(
+                f"{prefix}/patient-reports",
+                json={"report_type": "symptom", "original_text": "Fictional report"},
+            )
+        ).status_code == 409
+        assert (await client.put(subscription, json={"enabled": True})).status_code == 409
+    async with db.sessions() as session:
+        assert await session.scalar(select(func.count()).select_from(WorkflowCase)) == 1
+        assert (
+            await session.scalar(
+                select(func.count()).select_from(Reminder).where(Reminder.status == "scheduled")
+            )
+            == 0
+        )

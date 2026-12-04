@@ -23,6 +23,7 @@ from app.services.agents.prompts import (
     PRESCRIPTION_EXTRACTION_PROMPT,
     PRESCRIPTION_EXTRACTION_PROMPT_VERSION,
 )
+from app.services.episodes import require_open_episode
 from app.settings import Settings
 
 ALLOWED_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
@@ -203,6 +204,8 @@ async def ingest_prescription(
     episode = await session.scalar(select(Episode).where(Episode.id == episode_id))
     if episode is None:
         raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
+    if episode.status != "open":
+        raise AppError(ErrorCode.RESOURCE_CONFLICT, "Episode is closed.", 409)
     await session.rollback()
     try:
         extraction = await _extract(llm, data, media_type, settings)
@@ -228,6 +231,7 @@ async def ingest_prescription(
     storage_path.write_bytes(data)
     try:
         async with session.begin():
+            await require_open_episode(session, episode_id)
             plan = CarePlan(episode_id=episode_id)
             session.add(plan)
             await session.flush()

@@ -10,7 +10,7 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 
 ## How much is done
 
-Phases 0-8, 10, 12, and 13 are verified for the local demo. Phase 11 serving is implemented and verified through the forecast routes and real PostgreSQL; full application startup and cold download verification remain open.
+Phases 0-8, 10, and 12-14 are verified for the local demo. Phase 11 serving is implemented and verified through the forecast routes and real PostgreSQL; full application startup and cold download verification remain open.
 
 | Phase | Deliverable | Status | Evidence and remaining boundary |
 |---|---|---|---|
@@ -28,7 +28,7 @@ Phases 0-8, 10, 12, and 13 are verified for the local demo. Phase 11 serving is 
 | 11 | Model exports and FastAPI inference | IN_PROGRESS | [Phase 11 report](phase_reports/phase-11.md). Real inference and HTTP routes verified. Full app startup and cold download verification remain open. |
 | 12 | Longitudinal monitoring and replay | VERIFIED | Personal bands, trends, persistence signals, cutoffs/versions, late-data/corrections and policy-routed `evidence_review` cases verified on local PostgreSQL; clinical alert validation remains open. |
 | 13 | Investigator and Patient Follow-up Agent | VERIFIED | Split read-only tools (RAG/PG/Graph/Twin/ML/Brief), inline `[uuid]` citation guards, `case_investigations` table (`c2d4e6f8a0b1`), `WorkflowCase` trigger/resume wiring, `investigate_episode` orchestrator tool wrapper, and `/cases/{id}/{investigations,evidence,questions,review-summary}` verified. Full suite **73/73 passed** (`RUN_INTEGRATION_TESTS=1`) and `scripts.check_llm` passed on `gemini-3.5-flash-lite`. |
-| 14 | Episode closure, review completion & Main Orchestrator | NOT_STARTED | Rescoped by user direction: episode close/review-completion + Main Orchestrator with PG memory; mock slot-booking/webhooks deferred until a real provider sandbox is supplied. |
+| 14 | Medication reminders, course review and episode closure | VERIFIED | [Phase 14 report](phase_reports/phase-14.md). Simulated reminders are available through an opt-in feed. Approved finite courses open clinician review cases. Episode and case completion are audited. |
 | 15 | Integrated acceptance and operations | NOT_STARTED | Full journey, model lifecycle, monitoring stack and load/recovery evidence pending. |
 | 16 | Docker and clean-machine verification | NOT_STARTED | No Dockerfile/Compose; packaging remains last. |
 
@@ -169,7 +169,7 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 
 ## Next implementation
 
-Proceed to Phase 14 (Episode closure, review completion, and Main Orchestrator), followed by Phase 15 (Integrated acceptance & observability) and Phase 16 (Docker & clean-machine verification). Phase 9 remains deferred until backend work is complete.
+Develop the doctor-facing Main Orchestrator as a separate workstream, then run Phase 15 integrated acceptance and Phase 16 clean-machine verification. Phase 9 remains deferred until backend work is complete.
 
 ## Carryover work outside Phase 8
 
@@ -177,7 +177,6 @@ Proceed to Phase 14 (Episode closure, review completion, and Main Orchestrator),
 - **Treatment interpretation:** the twin reports counts/ranges/means, not before/during/after comparisons tied to reported start, overlapping changes or preserved assessment snapshots. Implement descriptive windows and retained assessment provenance with the Phase 13/15 evidence work. Never infer causation.
 - **Workflow completeness:** one patient reply followed by clinician review is implemented. Adaptive multi-turn questions, unanswered/opt-out policies, deadlines/escalation and real notification delivery are not. Allocate these to Phase 13/14 with explicit policy inputs.
 - **Projection lifecycle:** worker-driven waiting/sent/failure transitions now enqueue graph changes. Broader real-outage/restart acceptance remains in Phase 8/15.
-- **Episode continuity:** closed status exists in persistence, but no episode-close/outcome API is present. Include explicit completion/outcome transitions in Phase 14/15.
 
 ## Standing constraints and blockers
 
@@ -248,18 +247,13 @@ The redefined scope uses overnight glucose profiles. Short-horizon CGM and weekl
 
 **Exit:** clinician summary distinguishes observations, patient words, and interpretations; unsupported claims cannot activate actions; urgent-symptom handling follows the configured clinician policy. No medical thresholds are invented by the agents.
 
-## Phase 14 — Episode closure, review completion & Main Orchestrator
+## Phase 14 - Medication reminders, course review and episode closure
 
-**Implement (rescoped):**
-- Add explicit episode closure (`POST /api/v1/episodes/{episode_id}/close`, transitioning `open` → `closed` with `closed_at`, outcome/audit, and rejecting closed-episode writes) and `POST /api/v1/cases/{case_id}/review-completion`.
-- Add the **Main Orchestrator Agent** (`app/services/agents/orchestrator.py`) with `AsyncPostgresSaver` session/episode memory (`thread_id`) routing clinician queries through `investigate_episode` (Phase 13) and the read-only RAG/twin/evidence tools, exposed via `POST /api/v1/assistant/query`.
-- **Deferred:** Slot offers, holds, and lab/appointment webhook simulators are deferred until a real external provider sandbox/contract is supplied.
+See the [Phase 14 report](phase_reports/phase-14.md) for the endpoint contract and integration evidence.
 
-**Planned APIs:** `POST /api/v1/episodes/{episode_id}/close`; `POST /api/v1/cases/{case_id}/review-completion`; `POST /api/v1/assistant/query`.
+### Separate workstream - Main Orchestrator
 
-**Actual gate:** closing an episode blocks subsequent observation/report writes (`409`), review-completion transitions the case cleanly, and the Main Orchestrator persists multi-turn memory in PostgreSQL across restarts while keeping all citations guard-verified.
-
-**Exit:** explicit episode-close/review-completion lifecycle works end-to-end and clinicians have a single guarded orchestrator entry point backed by persisted memory.
+Build the doctor-facing assistant with PostgreSQL session memory and episode-scoped investigation and evidence tools. Verify citations and memory isolation across restarts. Appointment and lab integrations depend on a real provider contract or sandbox.
 
 ## Phase 15 — Integrated episode acceptance and operational readiness
 

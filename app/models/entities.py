@@ -58,6 +58,8 @@ class Episode(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closure_outcome: Mapped[str | None] = mapped_column(String(1000))
+    reminder_subscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -344,7 +346,7 @@ class WorkflowJob(Base):
     __table_args__ = (
         CheckConstraint(
             "job_type IN ('case.start', 'case.resume', 'reminder.deliver', "
-            "'reminder.expand_schedule')",
+            "'reminder.expand_schedule', 'medication.course_review')",
             name="ck_workflow_jobs_type",
         ),
         CheckConstraint(

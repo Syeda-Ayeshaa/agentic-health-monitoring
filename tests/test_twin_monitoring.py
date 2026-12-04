@@ -124,6 +124,10 @@ class _FakeSession:
     async def scalar(self, _stmt):
         return self._scalar_results.pop(0)
 
+    async def get(self, _model, _id, *, with_for_update):
+        assert with_for_update
+        return SimpleNamespace(status="open")
+
     def add(self, obj):
         self.added.append(obj)
 

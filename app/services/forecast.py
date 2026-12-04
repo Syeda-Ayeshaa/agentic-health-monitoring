@@ -13,6 +13,7 @@ from app.models.entities import (
     AuditEvent,
     CarePlan,
     CarePlanVersion,
+    Episode,
     ForecastJob,
     GraphOutboxEvent,
     Observation,
@@ -171,6 +172,9 @@ async def _maybe_route_review_case(session, job, result):
         any(d != 0 for d in monitor["observed_departure"])
         or any(monitor.get("predicted_continuation") or [])
     ):
+        return None
+    episode = await session.get(Episode, job.episode_id, with_for_update=True)
+    if episode.status != "open":
         return None
     now = datetime.now(UTC)
     approved_plan = await session.scalar(
