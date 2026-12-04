@@ -1,0 +1,28 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./prometheus-docker.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports: ["127.0.0.1:9093:9093"]
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+  loki:
+    image: grafana/loki:3.5.3
+    ports: ["127.0.0.1:3100:3100"]
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+  alloy:
+    image: grafana/alloy:v1.10.0
+    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./local.alloy:/etc/alloy/config.alloy:ro
+      - ../var/phase15-logs:/var/log/health:ro
+  grafana:
+    image: grafana/grafana:12.1.0
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./grafana-local:/etc/grafana/provisioning:ro
+      - ./health-dashboard.json:/var/lib/grafana/dashboards/health.json:ro

@@ -83,6 +83,59 @@ Phase 1 persists patients and episodes in PostgreSQL. Set `POSTGRES_ENABLED=true
 These endpoints have no authentication by user direction and are for localhost-only fictional
 development data. They are not suitable for real patient records or deployment.
 
+## Clinician chat API
+
+### Run only the API in Docker
+
+Copy your local `.env` to `.env.docker` and keep the database credentials and
+ports. On Docker Desktop, replace `localhost` with `host.docker.internal` in
+`POSTGRES_URL`, `NEO4J_URI`, and `REDIS_URL` when those services run on the host.
+Use `API_ENV_FILE` to point to a different runtime environment file.
+
+```powershell
+docker compose -p ahm-api up -d --build --wait
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/ready
+```
+
+Compose starts just the API and keeps its local files in a named volume.
+Apply migrations to the existing PostgreSQL database before starting the API.
+For an explicit migration using the API image, run
+`docker compose -p ahm-api run --rm api alembic upgrade head`.
+Set `API_PORT` to use a different host port. The workers run separately.
+
+### Authenticate and use the clinician API
+
+Apply `alembic upgrade head` before starting the API. The clinician migration
+requires permission to create the PostgreSQL reader role. Use the API with
+`ENVIRONMENT=production` for clinician traffic. This exposes the authenticated
+assistant and health routes and excludes the legacy development CRUD routes.
+
+Use the trusted administration CLI to issue a token and grant access to an
+already existing patient. The token is printed once and is stored only as a hash.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.manage_clinician create demo-doctor --timezone Asia/Kolkata
+.\.venv\Scripts\python.exe -m scripts.manage_clinician grant demo-doctor --patient PATIENT_UUID
+```
+
+Send `Authorization: Bearer <token>` to `POST /api/v1/assistant/query` with
+`{"question":"List my assigned patients"}`. Pass the returned `session_id` for
+follow-ups. `GET /api/v1/assistant/chats` lists chats and
+`GET /api/v1/assistant/chats/{session_id}` returns the displayed transcript.
+Use `GET /api/v1/assistant/records/{view}/{id}` for source records. A grant
+revoked since a chat used a cohort makes the affected transcript unavailable.
+
+Both assistant agents use the Data Agent's live PostgreSQL catalog and
+clinician-scoped views. Neo4j reads are bounded episode traversals and their
+node IDs are checked against PostgreSQL. Forecast history is available to both
+agents. An explicit authenticated
+`POST /api/v1/assistant/episodes/{episode_id}/forecasts/{signal}` queues a fresh
+run for the existing forecast worker. Keep the bearer token on the application
+server or a trusted client and use TLS outside loopback development.
+
+Run `python -m scripts.check_clinician_chat --base-url http://127.0.0.1:8000/api/v1`
+against a running clinician API to exercise live tools with fictional data.
+
 ## Logging and monitoring
 
 Application logs are JSON on stdout with UTC timestamps, severity, logger and
@@ -108,11 +161,38 @@ sum(rate(http_requests_total{status_code=~"5.."}[5m]))
 histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))
 ```
 
-These configurations assume native services on the same host. Prometheus,
-Grafana, persistent log storage (such as Loki), log shipping, dashboards, and
-Docker orchestration are **not running or provisioned yet**. Add them during the
-Docker stage, updating service hostnames then. Keep metrics on an internal network
-or behind access controls when deploying.
+The local Phase 15 monitoring stack includes Prometheus, Grafana, Loki, Alloy,
+and Alertmanager. The API remains on the host. Start the stack with
+`docker compose -p phase15-ops -f observability/local-compose.yml up -d`.
+Run the API on loopback port 8000 and write its JSON logs as UTF-8 to
+`var/phase15-logs/api.jsonl` for Alloy. Grafana provisions the Health service
+operations dashboard. Alertmanager forwards to a local test receiver on port
+9089. The separate `/metrics/queues` scrape reports due jobs and the age of the
+oldest due job. Keep both scrapes and the monitoring stack private.
+
+### Phase 15 acceptance
+
+Apply migrations and start the API, workflow worker, and forecast worker. Set
+the Gemini key and use synthetic data throughout. Run:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.check_phase15 path/to/fictional-prescription.png
+```
+
+Use a clearly fictional, legible PNG with one medication. The check saves
+fictional records and waits for a real reminder to become due. It checks report
+correction history, forecast provenance, case routing, a cited clinician
+answer, patient reply interpretation, clinician completion, and episode closure.
+The recorded live run used `LLM_MODEL=gemini-3.5-flash` and
+`LLM_REASONING_EFFORT=low` on the API and workflow worker.
+
+`FORECAST_MODEL_BUNDLE` selects a trusted local directory with a manifest and
+its model files. Restart the forecast worker to roll back to a previous bundle.
+Existing assessments retain their original model versions. The assessment
+`/outcome` subroute matches later same-series readings to an issued forecast,
+and `/twin/signals/{signal}/evaluation` reports bounded coverage and error by
+model version. Historical replays with targets already past at issue time are
+excluded from prospective error measurements.
 
 ## Errors and checks
 
@@ -158,3 +238,19 @@ workflow-state reconstruction is not implemented. Q&A abstains without matching 
 citations. Care-plan/reminder list routes accept bounded `limit` and `offset` parameters.
 Identity candidate discovery is bounded; truncation is reported. Search narratives are
 regenerated from SQL eligibility checks rather than trusting indexed prose.
+
+
+### Research notebooks
+
+Use the **main project environment** for `machine-learning/`:
+
+```powershell
+uv sync --locked --extra dev --extra research
+.\.venv\Scripts\python.exe machine-learning\run_notebooks.py
+```
+
+In VS Code select the repository `.venv` Python kernel. `01_data_exploration.ipynb`
+streams the supplied files and retains audit tables/plots; `explore_data.py` contains
+its read-only audit helpers. `02_model_choices.ipynb` explains model alternatives.
+No cleaning, imputation or model fitting runs. Full-column scans may take several minutes.
+Dataset files remain in ignored `data/`; notebook outputs contain aggregate research diagnostics.

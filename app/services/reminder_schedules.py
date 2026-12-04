@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, time, timedelta
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
@@ -8,10 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.care_plans import RecurringReminderSchedule
 from app.models.entities import (
+    AuditEvent,
     CarePlanVersion,
+    Episode,
     GraphOutboxEvent,
     Reminder,
     ReminderSchedule,
+    WorkflowCase,
     WorkflowJob,
 )
 from app.services.reminder_time import adjust_for_quiet_hours, resolve_local_datetime
@@ -123,6 +126,18 @@ async def activate_version_schedules(
                 schedule.status = "needs_clarification"
                 schedule.schedule_spec = None
                 continue
+            if source_type == "medication" and parsed.end_date:
+                review_at = resolve_local_datetime(
+                    parsed.end_date + timedelta(days=1), time.min, parsed.timezone
+                )
+                session.add(
+                    WorkflowJob(
+                        job_type="medication.course_review",
+                        payload={"schedule_id": str(schedule.id)},
+                        idempotency_key=f"medication.course_review:{schedule.id}",
+                        available_at=review_at,
+                    )
+                )
             start_at = resolve_local_datetime(start_date, time.min, parsed.timezone)
             available_at = max(effective_at, start_at)
             _enqueue_expand_job(
@@ -140,6 +155,14 @@ async def expand_reminder_schedule(
     now = now or datetime.now(UTC)
     created_count = 0
     async with sessions() as session, session.begin():
+        episode_id = await session.scalar(
+            select(ReminderSchedule.episode_id).where(ReminderSchedule.id == schedule_id)
+        )
+        if episode_id is None:
+            return 0
+        episode = await session.get(Episode, episode_id, with_for_update=True)
+        if episode.status != "open":
+            return 0
         schedule = await session.scalar(
             select(ReminderSchedule).where(ReminderSchedule.id == schedule_id).with_for_update()
         )
@@ -190,6 +213,12 @@ async def expand_reminder_schedule(
                         spec.quiet_hours_start,
                         spec.quiet_hours_end,
                     )
+                    if spec.end_date and adjusted_due.astimezone(zone).date() > spec.end_date:
+                        continue
+                    if schedule.active_until and adjusted_due >= schedule.active_until:
+                        continue
+                    if plan.effective_until and adjusted_due >= plan.effective_until:
+                        continue
                     result = await session.execute(
                         insert(Reminder)
                         .values(
@@ -263,3 +292,60 @@ async def expand_reminder_schedule(
         else:
             schedule.status = "ended"
     return created_count
+
+
+async def review_medication_course(
+    sessions: async_sessionmaker[AsyncSession], schedule_id: UUID, now: datetime | None = None
+) -> None:
+    now = now or datetime.now(UTC)
+    async with sessions.begin() as session:
+        schedule = await session.get(ReminderSchedule, schedule_id)
+        if schedule is None or schedule.source_type != "medication" or not schedule.schedule_spec:
+            return
+        episode = await session.get(Episode, schedule.episode_id, with_for_update=True)
+        plan = await session.get(CarePlanVersion, schedule.plan_version_id)
+        spec = RecurringReminderSchedule.model_validate(schedule.schedule_spec)
+        if (
+            episode.status != "open"
+            or not spec.end_date
+            or plan.status not in {"approved", "superseded"}
+            or plan.effective_at is None
+            or plan.effective_at > now
+            or (plan.effective_until and plan.effective_until <= now)
+            or now.astimezone(ZoneInfo(spec.timezone)).date() <= spec.end_date
+        ):
+            return
+        case_id = uuid5(NAMESPACE_URL, f"medication-course-review:{schedule_id}")
+        if await session.get(WorkflowCase, case_id) is not None:
+            return
+        session.add(
+            WorkflowCase(
+                id=case_id,
+                episode_id=episode.id,
+                case_type="medication_course_review",
+                reason=f"Scheduled course ended on {spec.end_date}. " + schedule.instruction,
+                question=(
+                    "Review the course. Approve a new care-plan version "
+                    "if another schedule is needed."
+                ),
+                status="waiting_clinician",
+                thread_id=f"case:{case_id}",
+            )
+        )
+        session.add(
+            AuditEvent(
+                event_type="medication.course_review_created",
+                resource_type="workflow_case",
+                resource_id=case_id,
+                request_id=str(case_id),
+                details={"schedule_id": str(schedule_id), "plan_version_id": str(plan.id)},
+            )
+        )
+        session.add(
+            GraphOutboxEvent(
+                aggregate_type="episode",
+                aggregate_id=episode.id,
+                event_type="workflow_case.created",
+                payload={"episode_id": str(episode.id), "source_id": str(case_id)},
+            )
+        )

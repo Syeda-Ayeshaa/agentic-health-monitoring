@@ -1,0 +1,24 @@
+local.file_match "health" {
+  path_targets = [{"__path__" = "/var/log/health/*.jsonl", "app" = "agentic-health"}]
+}
+
+loki.source.file "health" {
+  targets    = local.file_match.health.targets
+  forward_to = [loki.process.health.receiver]
+}
+
+loki.process "health" {
+  stage.drop {
+    expression = "^[^{]"
+  }
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.health.receiver]
+}
+
+loki.write "health" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

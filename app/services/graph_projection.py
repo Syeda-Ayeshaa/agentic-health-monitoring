@@ -597,7 +597,7 @@ async def get_twin(
     counts = {kind: 0 for kind in ("glucose", "insulin_delivery", "meal")}
     summaries = await get_observation_statistics(session, episode_id)
     for row in summaries:
-        counts[row[0]] += row[2]
+        counts[row[0]] = counts.get(row[0], 0) + row[2]
     graph_state = "disabled" if driver is None else "stale" if pending else "current"
     graph_node_count = None
     if driver is not None:

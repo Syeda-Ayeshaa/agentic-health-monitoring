@@ -2,6 +2,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
@@ -17,6 +18,7 @@ def create_project_agent(
     tools: Sequence[BaseTool | Callable[..., Any]] = (),
     system_prompt: str = SYSTEM_PROMPT,
     checkpointer: BaseCheckpointSaver | None = None,
+    response_schema: type | None = None,
 ) -> CompiledStateGraph:
     """Build project agents with LangChain on the shared Gemini model.
 
@@ -30,4 +32,5 @@ def create_project_agent(
         tools=list(tools),
         system_prompt=system_prompt,
         checkpointer=checkpointer,
+        response_format=ToolStrategy(response_schema) if response_schema else None,
     )

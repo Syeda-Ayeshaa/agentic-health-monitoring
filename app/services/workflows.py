@@ -1,7 +1,9 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
@@ -14,9 +16,12 @@ from app.models.entities import (
     AuditEvent,
     CarePlan,
     CarePlanVersion,
+    CaseInvestigation,
     Episode,
+    ForecastJob,
     GraphOutboxEvent,
     NotificationDelivery,
+    Observation,
     PatientReport,
     Reminder,
     ReminderAcknowledgment,
@@ -33,8 +38,9 @@ from app.models.workflows import (
     WorkflowCaseDecisionCreate,
     WorkflowCaseReplyCreate,
 )
+from app.services.episodes import require_open_episode
 from app.services.graph_projection import process_graph_outbox
-from app.services.reminder_schedules import expand_reminder_schedule
+from app.services.reminder_schedules import expand_reminder_schedule, review_medication_course
 from app.services.reminder_time import adjust_for_quiet_hours
 from app.services.workflow_graph import compile_case_workflow
 
@@ -95,8 +101,7 @@ async def create_case(
     session: AsyncSession, episode_id: UUID, data: WorkflowCaseCreate, request_id: str
 ) -> WorkflowCase:
     async with session.begin():
-        if await session.scalar(select(Episode.id).where(Episode.id == episode_id)) is None:
-            raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
+        await require_open_episode(session, episode_id)
         case_id = uuid4()
         case = WorkflowCase(
             id=case_id,
@@ -111,7 +116,7 @@ async def create_case(
         _enqueue_job(
             session,
             "case.start",
-            {"case_id": str(case_id)},
+            {"case_id": str(case_id), "request_id": request_id},
             f"case.start:{case_id}",
         )
         _enqueue_graph_event(session, episode_id, "workflow_case.created", case_id)
@@ -186,7 +191,7 @@ async def create_case_reply(
         _enqueue_job(
             session,
             "case.resume",
-            {"case_id": str(case_id), "reply_id": str(reply.id)},
+            {"case_id": str(case_id), "reply_id": str(reply.id), "request_id": request_id},
             f"case.resume:{reply.id}",
         )
         _enqueue_graph_event(session, case.episode_id, "workflow_case.reply_received", reply.id)
@@ -212,7 +217,12 @@ async def decide_case(
         )
         if case is None:
             raise AppError(ErrorCode.NOT_FOUND, "Workflow case not found.", 404)
-        if case.status != "waiting_clinician":
+        eligible = (
+            {"waiting_clinician", "monitoring", "follow_up_requested"}
+            if data.decision == "review_complete"
+            else {"waiting_clinician"}
+        )
+        if case.status not in eligible:
             raise AppError(
                 ErrorCode.RESOURCE_CONFLICT,
                 "A clinician decision can only be recorded after patient follow-up is complete.",
@@ -254,6 +264,7 @@ async def create_reminder(
         data.due_at, data.timezone, data.quiet_hours_start, data.quiet_hours_end
     )
     async with session.begin():
+        await require_open_episode(session, episode_id)
         duplicate = await session.scalar(
             select(Reminder).where(Reminder.idempotency_key == data.idempotency_key)
         )
@@ -388,11 +399,13 @@ async def acknowledge_reminder(
     request_id: str,
 ) -> tuple[Reminder, ReminderAcknowledgment]:
     async with session.begin():
-        reminder = await session.scalar(
-            select(Reminder).where(Reminder.id == reminder_id).with_for_update()
+        episode_id = await session.scalar(
+            select(Reminder.episode_id).where(Reminder.id == reminder_id)
         )
-        if reminder is None:
+        if episode_id is None:
             raise AppError(ErrorCode.NOT_FOUND, "Reminder not found.", 404)
+        await require_open_episode(session, episode_id)
+        reminder = await session.get(Reminder, reminder_id, with_for_update=True)
         prior = await session.scalar(
             select(ReminderAcknowledgment).where(ReminderAcknowledgment.reminder_id == reminder_id)
         )
@@ -537,7 +550,11 @@ async def claim_workflow_job(
 
 
 async def _run_case_start(
-    sessions: async_sessionmaker[AsyncSession], checkpointer: AsyncPostgresSaver, case_id: UUID
+    sessions: async_sessionmaker[AsyncSession],
+    checkpointer: AsyncPostgresSaver,
+    case_id: UUID,
+    clients: Any = None,
+    neo4j_database: str = "neo4j",
 ) -> None:
     async with sessions() as session:
         case = await session.get(WorkflowCase, case_id)
@@ -549,6 +566,10 @@ async def _run_case_start(
             "thread_id": case.thread_id,
             "question": case.question,
         }
+    if clients is not None:
+        from app.services.agents.investigator import investigate_case
+
+        await investigate_case(sessions, clients, neo4j_database, case_id)
     graph = compile_case_workflow(checkpointer)
     config = {"configurable": {"thread_id": case_data["thread_id"]}}
     snapshot = await graph.aget_state(config)
@@ -571,7 +592,11 @@ async def _run_case_start(
 
 
 async def _run_case_resume(
-    sessions: async_sessionmaker[AsyncSession], checkpointer: AsyncPostgresSaver, payload: dict
+    sessions: async_sessionmaker[AsyncSession],
+    checkpointer: AsyncPostgresSaver,
+    payload: dict,
+    clients: Any = None,
+    neo4j_database: str = "neo4j",
 ) -> None:
     case_id = UUID(payload["case_id"])
     reply_id = UUID(payload["reply_id"])
@@ -591,6 +616,10 @@ async def _run_case_resume(
         await graph.ainvoke(Command(resume=reply_state), config)
     elif snapshot.values.get("patient_reply") is None:
         raise RuntimeError("Case workflow has no pending patient reply interrupt")
+    if clients is not None:
+        from app.services.agents.investigator import interpret_case_reply
+
+        await interpret_case_reply(sessions, clients, neo4j_database, case_id, reply_id)
     async with sessions() as session, session.begin():
         case = await session.get(WorkflowCase, case_id, with_for_update=True)
         if case and case.status == "reply_received":
@@ -605,12 +634,27 @@ async def _run_reminder_delivery(
 ) -> None:
     now = datetime.now(UTC)
     async with sessions() as session, session.begin():
+        episode_id = await session.scalar(
+            select(Reminder.episode_id).where(Reminder.id == reminder_id)
+        )
+        if episode_id is None:
+            return
+        episode = await session.get(Episode, episode_id, with_for_update=True)
         reminder = await session.get(Reminder, reminder_id, with_for_update=True)
         if reminder is None or reminder.status in {"sent", "acknowledged", "cancelled"}:
             return
         plan = await session.get(CarePlanVersion, reminder.plan_version_id)
+        schedule = (
+            await session.get(ReminderSchedule, reminder.schedule_id)
+            if reminder.schedule_id
+            else None
+        )
+        end_date = (schedule.schedule_spec or {}).get("end_date") if schedule else None
         if (
-            plan is None
+            (end_date and now.astimezone(ZoneInfo(reminder.timezone)).date().isoformat() > end_date)
+            or (schedule and schedule.active_until and schedule.active_until <= now)
+            or episode.status != "open"
+            or plan is None
             or plan.status not in {"approved", "superseded"}
             or plan.effective_at is None
             or plan.effective_at > now
@@ -693,14 +737,17 @@ async def process_one_workflow_job(
     sessions: async_sessionmaker[AsyncSession],
     checkpointer: AsyncPostgresSaver,
     worker_id: str | None = None,
+    clients: Any = None,
+    neo4j_database: str = "neo4j",
 ) -> bool:
     worker_id = worker_id or str(uuid4())
     job = await claim_workflow_job(sessions, worker_id)
     if job is None:
         return False
+    job_log = {"job_type": job["job_type"], "request_id": job["payload"].get("request_id")}
     logger.info(
         "Workflow job claimed",
-        extra={"job_id": str(job["id"]), "job_type": job["job_type"], "attempt": job["attempts"]},
+        extra=job_log,
     )
     heartbeat_stop = asyncio.Event()
 
@@ -713,13 +760,17 @@ async def process_one_workflow_job(
 
     async def execute_job() -> None:
         if job["job_type"] == "case.start":
-            await _run_case_start(sessions, checkpointer, UUID(job["payload"]["case_id"]))
+            await _run_case_start(
+                sessions, checkpointer, UUID(job["payload"]["case_id"]), clients, neo4j_database
+            )
         elif job["job_type"] == "case.resume":
-            await _run_case_resume(sessions, checkpointer, job["payload"])
+            await _run_case_resume(sessions, checkpointer, job["payload"], clients, neo4j_database)
         elif job["job_type"] == "reminder.deliver":
             await _run_reminder_delivery(sessions, UUID(job["payload"]["reminder_id"]))
         elif job["job_type"] == "reminder.expand_schedule":
             await expand_reminder_schedule(sessions, UUID(job["payload"]["schedule_id"]))
+        elif job["job_type"] == "medication.course_review":
+            await review_medication_course(sessions, UUID(job["payload"]["schedule_id"]))
         else:
             raise ValueError("Unsupported workflow job type")
 
@@ -734,7 +785,7 @@ async def process_one_workflow_job(
         await work_task
         if not await _complete_job(sessions, job):
             raise RuntimeError("Workflow job claim was lost before completion")
-        logger.info("Workflow job completed", extra={"job_type": job["job_type"]})
+        logger.info("Workflow job completed", extra=job_log)
     except Exception as exc:
         work_task.cancel()
         await asyncio.gather(work_task, return_exceptions=True)
@@ -760,22 +811,217 @@ async def run_worker(
     poll_seconds: float = 1.0,
     once: bool = False,
     embeddings=None,
+    clients: Any = None,
 ) -> None:
     worker_id = str(uuid4())
-    while True:
-        processed = await process_one_workflow_job(sessions, checkpointer, worker_id)
-        if driver is not None:
+
+    async def work():
+        while True:
+            processed = await process_one_workflow_job(
+                sessions, checkpointer, worker_id, clients, neo4j_database
+            )
+            if once:
+                return
+            if not processed:
+                await asyncio.sleep(poll_seconds)
+
+    async def project():
+        while driver is not None:
+            processed = 0
             try:
-                graph_result = await process_graph_outbox(
+                result = await process_graph_outbox(
                     sessions, driver, neo4j_database, graph_batch_size, embeddings
                 )
-                processed = processed or bool(graph_result["processed"])
+                processed = result["processed"]
             except Exception as exc:
                 logger.warning(
                     "Workflow worker graph projection failed",
                     extra={"error_code": type(exc).__name__},
                 )
-        if once:
+            if once:
+                return
+            if not processed:
+                await asyncio.sleep(poll_seconds)
+
+    if once:
+        await work()
+        await project()
+    else:
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(work())
+            tasks.create_task(project())
+
+
+async def get_case_evidence_view(
+    session: AsyncSession, driver: Any, neo4j_database: str, case_id: UUID
+) -> dict[str, Any]:
+    case = await session.get(WorkflowCase, case_id)
+    if case is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Workflow case not found.", 404)
+    from app.services.agents.investigator import authorized_episode_evidence_ids
+
+    ids, meta = await authorized_episode_evidence_ids(
+        session, driver, neo4j_database, case.episode_id, case_id=case_id
+    )
+    return {
+        "case_id": case.id,
+        "episode_id": case.episode_id,
+        "evidence_ids": sorted(ids),
+        **meta,
+    }
+
+
+async def get_case_questions_view(session: AsyncSession, case_id: UUID) -> dict[str, Any]:
+    case = await session.get(WorkflowCase, case_id)
+    if case is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Workflow case not found.", 404)
+    investigations = list(
+        await session.scalars(
+            select(CaseInvestigation)
+            .where(CaseInvestigation.case_id == case_id, CaseInvestigation.role == "investigator")
+            .order_by(CaseInvestigation.created_at)
+        )
+    )
+    proposed = [
+        item.output.get("proposed_question")
+        for item in investigations
+        if item.guard_status == "accepted" and item.output.get("proposed_question")
+    ]
+    return {
+        "case_id": case.id,
+        "case_question": case.question,
+        "proposed_questions": proposed,
+    }
+
+
+async def get_case_review_summary(session: AsyncSession, case_id: UUID) -> dict[str, Any]:
+    case = await get_case(session, case_id)
+    observations = list(
+        await session.scalars(
+            select(Observation)
+            .where(Observation.episode_id == case.episode_id)
+            .order_by(Observation.observed_at.desc(), Observation.id.desc())
+            .limit(50)
+        )
+    )
+    forecasts = list(
+        await session.scalars(
+            select(ForecastJob)
+            .where(ForecastJob.episode_id == case.episode_id, ForecastJob.result.is_not(None))
+            .order_by(ForecastJob.created_at.desc())
+            .limit(10)
+        )
+    )
+    investigations = list(
+        await session.scalars(
+            select(CaseInvestigation)
+            .where(CaseInvestigation.case_id == case_id)
+            .order_by(CaseInvestigation.created_at)
+        )
+    )
+    return {
+        "case_id": case.id,
+        "episode_id": case.episode_id,
+        "status": case.status,
+        "observations": [
+            {
+                "id": str(row.id),
+                "observation_type": row.observation_type,
+                "observed_at": row.observed_at.isoformat(),
+                "value": row.value,
+                "unit": row.unit,
+                "quality_flags": row.quality_flags,
+            }
+            for row in observations
+        ],
+        "forecasts": [{"id": str(job.id), "signal": job.signal, **job.result} for job in forecasts],
+        "patient_words": [
+            {
+                "id": str(reply.id),
+                "message": reply.message,
+                "created_at": reply.created_at.isoformat(),
+            }
+            for reply in case.replies
+        ],
+        "investigations": [
+            {
+                "id": str(item.id),
+                "role": item.role,
+                "prompt_version": item.prompt_version,
+                "model_name": item.model_name,
+                "guard_status": item.guard_status,
+                "evidence_ids": item.evidence_ids,
+                "output": item.output,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in investigations
+        ],
+        "decisions": [
+            {
+                "id": str(d.id),
+                "decision": d.decision,
+                "notes": d.notes,
+                "recorded_by": d.recorded_by,
+                "created_at": d.created_at.isoformat(),
+            }
+            for d in case.decisions
+        ],
+    }
+
+
+async def set_reminder_subscription(
+    session: AsyncSession, episode_id: UUID, enabled: bool, request_id: str
+) -> None:
+    async with session.begin():
+        episode = await require_open_episode(session, episode_id)
+        if enabled == (episode.reminder_subscribed_at is not None):
             return
-        if not processed:
-            await asyncio.sleep(poll_seconds)
+        episode.reminder_subscribed_at = datetime.now(UTC) if enabled else None
+        _audit(
+            session,
+            "reminder.subscription_changed",
+            "episode",
+            episode_id,
+            request_id,
+            {"enabled": enabled},
+        )
+
+
+async def list_subscribed_reminders(
+    session: AsyncSession, episode_id: UUID, limit: int, offset: int
+) -> list[Reminder]:
+    episode = await session.get(Episode, episode_id)
+    if episode is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
+    if episode.reminder_subscribed_at is None:
+        return []
+    return list(
+        await session.scalars(
+            select(Reminder)
+            .join(ReminderSchedule, ReminderSchedule.id == Reminder.schedule_id)
+            .where(
+                Reminder.episode_id == episode_id,
+                ReminderSchedule.source_type == "medication",
+                Reminder.sent_at >= episode.reminder_subscribed_at,
+            )
+            .order_by(Reminder.sent_at, Reminder.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
+async def list_episode_cases(
+    session: AsyncSession, episode_id: UUID, limit: int, offset: int
+) -> list[WorkflowCase]:
+    if await session.get(Episode, episode_id) is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
+    return list(
+        await session.scalars(
+            select(WorkflowCase)
+            .where(WorkflowCase.episode_id == episode_id)
+            .order_by(WorkflowCase.created_at.desc(), WorkflowCase.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )

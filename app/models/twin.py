@@ -46,3 +46,54 @@ class EpisodeTwinResponse(BaseModel):
     correction_count: int
     evidence: list[TwinEvidence]
     warnings: list[str]
+    forecast_assessments: list["ForecastAssessment"] = []
+    forecast_pending: list[str] = []
+
+
+class ForecastOutput(BaseModel):
+    status: Literal["ready", "unavailable"]
+    model: str | None = None
+    version: str | None = None
+    values: list[float] | None = None
+    reason: str | None = None
+
+
+class PersonalMonitoring(BaseModel):
+    center: list[float]
+    lower: list[float]
+    upper: list[float]
+    trend: list[float]
+    observed_departure: list[Literal[-1, 0, 1]]
+    prior_pair: list[Literal[-1, 0, 1]]
+    predicted_continuation: list[bool] | None = None
+    baseline_observation_ids: list[UUID]
+
+
+class ForecastAssessment(BaseModel):
+    id: UUID
+    signal: str
+    status: Literal["ready", "partial", "insufficient_history", "unavailable"]
+    computed_at: datetime
+    evidence_cutoff: datetime | None = None
+    known_by: datetime | None = None
+    request_id: str | None = None
+    source: str | None = None
+    source_device: str | None = None
+    horizon: str
+    unit: str
+    eligible_observations: int
+    observation_ids: list[UUID] = []
+    input_values: list[list[float]] = []
+    forecasts: dict[str, ForecastOutput]
+    monitoring: PersonalMonitoring | None = None
+    target_times: list[datetime | None] | None = None
+    target_dates: list[date] | None = None
+    review_case_id: UUID | None = None
+    reason: str | None = None
+
+
+class TwinSignalHistory(BaseModel):
+    observations: list[TwinEvidence]
+    assessments: list[ForecastAssessment]
+    coverage: dict[str, int] = {}
+    pending: bool

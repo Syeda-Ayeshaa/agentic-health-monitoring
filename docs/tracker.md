@@ -1,6 +1,6 @@
 # Project tracker
 
-Updated: 2026-12-02 (Asia/Calcutta). Source: current working tree, including the cleanup and verification below.
+Updated: 2026-12-04 (Asia/Calcutta). Source: current working tree, including the cleanup and verification below.
 
 This is the **only current roadmap, progress ledger, blocker list, and resumption file**.
 Read [project_idea.md](project_idea.md) for product requirements, [research_notes.md](research_notes.md)
@@ -10,10 +10,7 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 
 ## How much is done
 
-**9 of 17 phases have verification for the localhost fictional-data scope;
-8 later phases have not started.** That is 53% of phases
-verified, not 47% of engineering effort or production readiness. Forecasting, the three
-clinical agent roles, the clinician UI, and real integration work are still substantial.
+Phases 0–8, 10, and 12–15 are verified for the local demo. Phase 11 serving and full API startup are verified with the local model bundle. A fresh TimesFM download remains open.
 
 | Phase | Deliverable | Status | Evidence and remaining boundary |
 |---|---|---|---|
@@ -26,14 +23,14 @@ clinical agent roles, the clinician UI, and real integration work are still subs
 | 6 | Graph projection and deterministic twin | VERIFIED | [Report](phase_reports/phase-06.md). Current aggregates and sampled evidence, not historical assessment reconstruction or treatment comparison. |
 | 7 | Durable cases, waits, recurring reminders | VERIFIED | [Report](phase_reports/phase-07.md). Explicit approved schedules activate automatically; delivery is simulated. No extraction job handler. |
 | 8 | Hybrid discovery, evidence packs, Q&A | VERIFIED | [Report](phase_reports/phase-08.md). Typed filters, decisions/metadata, four-query fictional relevance check, image HTTP flow and local recovery/restart checks pass. Small fixture only; no clinical or scale claim. |
-| 9 | Clinician search/dashboard | NOT_STARTED | No frontend source in this repository. Finish Phase 8 first. |
-| 10 | Research pipeline and forecast baselines | NOT_STARTED | Blocked by authorized dataset/sample/dictionary access. |
-| 11 | TCN +30/+60-minute forecasts | NOT_STARTED | Depends on Phase 10; no training/serving code or model artifact. |
-| 12 | CatBoost next-week TIR | NOT_STARTED | Depends on Phase 10 and eligible consecutive weeks. |
-| 13 | Investigator and Patient Follow-up Agent | NOT_STARTED | Factory and a wait graph exist; these clinical reasoning roles do not. |
-| 14 | Coordination and appointment recovery | NOT_STARTED | No booking/lab connector or coordination agent; contracts missing. |
-| 15 | Integrated acceptance and operations | NOT_STARTED | Full journey, model lifecycle, monitoring stack and load/recovery evidence pending. |
-| 16 | Docker and clean-machine verification | NOT_STARTED | No Dockerfile/Compose; packaging remains last. |
+| 9 | Clinician chat/dashboard | IN_PROGRESS | Authenticated chat API and shared data agent implemented and verified. Next, build the chat UI and evidence cards. |
+| 10 | Data preparation and model comparison | VERIFIED | Prepared cohorts, participant splits and matched offline comparisons. |
+| 11 | Model exports and FastAPI inference | IN_PROGRESS | Full API startup, separate worker and real inference verified in Phase 15. A fresh TimesFM download remains open. |
+| 12 | Longitudinal monitoring and replay | VERIFIED | Personal bands, trends, persistence signals, cutoffs/versions, late-data/corrections and policy-routed `evidence_review` cases verified on local PostgreSQL; clinical alert validation remains open. |
+| 13 | Investigator and Patient Follow-up Agent | VERIFIED | Split read-only tools (RAG/PG/Graph/Twin/ML/Brief), inline `[uuid]` citation guards, `case_investigations` table (`c2d4e6f8a0b1`), `WorkflowCase` trigger/resume wiring, `investigate_episode` orchestrator tool wrapper, and `/cases/{id}/{investigations,evidence,questions,review-summary}` verified. Full suite **73/73 passed** (`RUN_INTEGRATION_TESTS=1`) and `scripts.check_llm` passed on `gemini-3.5-flash-lite`. |
+| 14 | Medication reminders, course review and episode closure | VERIFIED | [Phase 14 report](phase_reports/phase-14.md). Simulated reminders are available through an opt-in feed. Approved finite courses open clinician review cases. Episode and case completion are audited. |
+| 15 | Integrated acceptance and operations | VERIFIED | Full fictional HTTP journey with live Gemini, separate workers and real model artifacts. Local monitoring, alert receiver, outage and restart checks passed. |
+| 16 | Docker and clean-machine verification | IN_PROGRESS | The API-only image and Compose service work with existing databases. Workers and a full clean setup remain separate. |
 
 `VERIFIED` above preserves the limited historical acceptance claim; it does not assert
 that all original aspirations were implemented or that live services were retested today.
@@ -47,7 +44,7 @@ listed explicitly even when its phase remains `NOT_STARTED`.
 | [main.py](../app/main.py), [settings.py](../app/settings.py) | FastAPI factory, lifespan, configuration, metrics and error registration. |
 | [api/v1/](../app/api/v1/), [dependencies.py](../app/api/dependencies.py) | Versioned routes; shared client injection and request-scoped SQL sessions. |
 | [clients/](../app/clients/) | SQLAlchemy/asyncpg, Neo4j, optional Redis, Gemini, local FastEmbed, PostgreSQL LangGraph saver. |
-| [entities.py](../app/models/entities.py), [migrations/](../migrations/versions/) | PostgreSQL records and 13 linear migrations. Repository/live head: `e9a1b3c5d7f0`; migration and drift check verified. |
+| [entities.py](../app/models/entities.py), [migrations/](../migrations/versions/) | PostgreSQL records and 15 linear migrations. Repository/live head: `c2d4e6f8a0b1`. |
 | [care_plans.py](../app/services/care_plans.py), [prescriptions.py](../app/services/prescriptions.py) | Locked approval/version transactions, audit/outbox, bounded file intake, JSON validation and draft creation. |
 | [observations.py](../app/services/observations.py) | Atomic batches/replay receipts, reports, corrections, timeline and counts. |
 | [graph_projection.py](../app/services/graph_projection.py) | At-least-once outbox projection, retries, project-scoped rebuild, PostgreSQL-derived twin. |
@@ -163,34 +160,18 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 - SQLAlchemy 2.1.9 was rebuilt without native extensions under Windows application control.
   PDF verification remains deferred by user direction; no PDF support removal or fake pass.
 
-## Next implementation: Phase 9
+## Phase 12 acceptance on 2026-12-04
 
-Build the clinician search/dashboard UI against the verified Phase 8 contracts. The Phase 8
-local fictional-data scope is accepted; wider relevance cohorts, sustained load, full service
-shutdown/restart and crash-during-work matrices remain Phase 15 operations acceptance.
-Historical case reconstruction remains explicitly unavailable. No real clinical deployment,
-provider extraction accuracy or clean-machine acceptance is inferred.
+- `app/services/forecast.py` connects ingestion and corrections to personal baseline/MAD bands, Kalman-style trends, `observed_departure`, `predicted_continuation`, `target_times`/`target_dates`, `evidence_cutoff`, and model versions.
+- `_maybe_route_review_case` routes departures to durable `evidence_review` `WorkflowCase` + `case.start` `WorkflowJob` only when an active `approved` `CarePlanVersion` exists, deduplicating open review cases per episode.
+- `ruff check app tests scripts` passed. `pytest` (with `RUN_INTEGRATION_TESTS=1`, `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, `DISABLE_SQLALCHEMY_CEXT=1`) passed **19/19** across `test_twin.py`, `test_twin_monitoring.py`, `test_observations.py`, `test_care_plans.py`, `test_phase8_filters.py`, and `test_rag.py`, including end-to-end PostgreSQL `cleanup_test_*` schema verification of replay, duplicate batches, late data, artifact corrections, and case routing.
+- Phase 15 verified live `replay_twin.py`, the separate forecast worker, Neo4j projection, and full app startup.
 
-Then proceed through the existing phase definitions below:
+## Next implementation
 
-| Phase | Implementation steps remaining |
-|---|---|
-| 9 | Build clinician search/results UI; episode evidence/twin/brief views; uncertainty/freshness and source navigation; verify the browser-to-worker flow. |
-| 10 | Obtain authorized dataset/sample/dictionary; verify units/missingness/licenses; define subject/time splits, leakage checks and persistence baselines. Blocked on dataset access. |
-| 11 | Implement TCN +30/+60-minute forecasts, naive baselines, abstention/coverage, versioned inference and cohort/latency evaluation. Requires Phase 10. |
-| 12 | Implement eligible-week features and CatBoost next-week TIR; compare last-week baseline; verify no next-week leakage and serving parity. Requires Phase 10. |
-| 13 | Add evidence Investigator and Patient Follow-up roles; typed evidence-linked actions, bounded multi-turn follow-up, policy-driven escalation and clinician review. |
-| 14 | Add coordination, lab/appointment adapters, confirmed/idempotent booking recovery, explicit episode completion/outcomes and sandbox verification. Requires connector/policy inputs. |
-| 15 | Integrate the whole fictional journey; model promotion/rollback, retained assessment provenance, real observability/alerts and measured load/outage/restart acceptance. |
-| 16 | Package pinned API/worker/services with Docker/Compose, secrets/volumes/health checks; prove clean-machine install, backup/restore and rollback. Packaging remains last. |
-
-Existing Phase 8 routes: `POST /api/v1/clinician/search`,
-`POST /api/v1/episodes/{episode_id}/search-summary/refresh`,
-`GET /api/v1/episodes/{episode_id}/evidence-pack`,
-`POST /api/v1/episodes/{episode_id}/questions`, and
-`GET /api/v1/episodes/{episode_id}/pre-visit-brief`.
-The evidence-pack route is episode-scoped; the old planned `/cases/{id}/evidence-pack`
-contract was not implemented.
+Resume Phase 9 with the clinician chat UI. Connect the authenticated assistant,
+display its structured evidence cards, and restore saved chats. Follow with
+Phase 16 clean-machine and deployment verification.
 
 ## Carryover work outside Phase 8
 
@@ -198,13 +179,12 @@ contract was not implemented.
 - **Treatment interpretation:** the twin reports counts/ranges/means, not before/during/after comparisons tied to reported start, overlapping changes or preserved assessment snapshots. Implement descriptive windows and retained assessment provenance with the Phase 13/15 evidence work. Never infer causation.
 - **Workflow completeness:** one patient reply followed by clinician review is implemented. Adaptive multi-turn questions, unanswered/opt-out policies, deadlines/escalation and real notification delivery are not. Allocate these to Phase 13/14 with explicit policy inputs.
 - **Projection lifecycle:** worker-driven waiting/sent/failure transitions now enqueue graph changes. Broader real-outage/restart acceptance remains in Phase 8/15.
-- **Episode continuity:** closed status exists in persistence, but no episode-close/outcome API is present. Include explicit completion/outcome transitions in Phase 14/15.
 
 ## Standing constraints and blockers
 
 - Keep Python/FastAPI, PostgreSQL, Neo4j, LangChain/LangGraph, and the two selected quantitative models. Keep application entry/configuration inside `app/`; reuse lifespan clients and the shared agent factory. Preserve typed API errors, request IDs, safe JSON logs and bounded metrics.
-- Localhost and fictional records only. Authentication/users/tenants/consent APIs were excluded by user direction. Revisit identity, clinician scope, consent and audit before real records or external clinical deployment. Supplied actor references are not authentication.
-- Dataset archive, dictionary, verified units/missingness, release/license manifest, eligible weeks, participant overlap, compute and promotion thresholds are unresolved. No acquired dataset or trained model artifact is tracked. Do not guess unit conversions or accept access terms on the user's behalf.
+- Localhost and fictional records only. Clinician chat now uses bearer credentials and explicit patient grants. Integration with the host application's identity, consent, and audit policies remains a deployment task.
+- Exact dataset release/provenance, harmonized units/missingness semantics, license manifest, full-cohort eligible weeks, cross-study participant overlap and promotion thresholds remain unresolved. Local datasets are now present in ignored `data/`; no trained model artifact exists. Do not guess unit conversions or accept access terms on the user's behalf.
 - Existing telehealth, device, notification, appointment and lab contracts/sandboxes have not been supplied. Simulated delivery does not prove a connector works. Clinical review/urgency rules and question/action templates need an owner.
 - Preserve measured/reported/approved/predicted facts, event vs arrival time, original offset/precision, correction history and evidence cutoffs. Missing evidence is unknown. Only clinician approval activates plans; booking changes need patient confirmation and must preserve the old booking until replacement is confirmed.
 - Redis is optional application infrastructure, not the workflow queue. Local `.env` uses the verified host binding `redis://localhost:32768/0`; `.env.example` keeps the standard port.
@@ -225,15 +205,36 @@ Git retains previous plans, provider choices and deleted snapshots.
 - 2026-11-29: Gemini replaced NVIDIA; prescription draft intake, extended timeline and graph twin verified. Durable case/worker foundation and revised RAG/dashboard roadmap followed.
 - 2026-11-30: approval-driven recurring reminders verified through clinician-entered plans; notifications simulated. Provider text/tool retest and PDF payload regression recorded. Phase 8 core live retrieval flow recorded; full evaluation remained open.
 - 2026-12-02: consolidated competing documentation into this tracker; then restored the locked uv environment, verified/seeding the local services, and implemented the requested code cleanup with 58 passing regressions and real socket HTTP checks. No feature phase advanced; Phase 8 acceptance still remains.
+- 2026-12-04: verified Phase 12 longitudinal monitoring, overnight glucose aggregation, late-data/correction handling, and policy-routed `evidence_review` case creation (19 passed with isolated PostgreSQL integration test, ruff clean). Ready for Phase 13.
+- 2026-12-04: implemented and verified Phase 13 Episode Evidence Investigator, 6 split read-only tools + `investigate_episode` orchestrator tool, inline citation guards, reply structuring, `case_investigations` migration (`c2d4e6f8a0b1`), and case review APIs (23 passed, ruff clean).
 
 ## Remaining phase contracts
 
 These are future implementation and acceptance requirements, not existing endpoints.
 All business routes use `/api/v1`; refine schemas before implementation.
 
-## Phase 9 — Clinician search and dynamic dashboard integration
+## Phase 9 — Clinician chat and dashboard integration
 
-**Goal:** let the clinician use Phase 8 discovery directly in the product UI: enter a natural-language or name/identifier search, inspect ranked patient/episode matches, choose an episode, and have the dashboard load its current twin, timeline, evidence brief, unresolved work, and forecast status.
+The backend now exposes authenticated chat, saved transcripts, source records,
+and on-demand forecast queueing. The main agent and scoped Investigator share a
+Data Agent with a live PostgreSQL schema, validated read queries and bounded
+episode graph reads. Clinical resources with expired grants are hidden from chat
+history. The legacy development endpoints are excluded in production mode.
+
+The integration checks use two fictional doctors with disjoint patient grants.
+They cover scoped SQL, unsafe query rejection, graph links intersected with SQL
+permissions, chat replay and revocation, and queued forecasts. The API was also
+tested against the actual forecast runtime, including denial of the resulting
+record to the other doctor.
+
+Live Gemini checks returned cited results for assigned patients, active episodes
+with measurement filters, patient text on a specified date, missing measurement
+counts, stored forecast history, and a delegated comparison of a reading with a
+prediction.
+
+**Goal:** let the clinician ask questions in one chat, discover authorized
+patients or episodes, read the cited timeline and forecasts, and reopen prior
+chats with their original evidence cards.
 
 **Implement:** first inspect whether a frontend exists and its integration contract. If none exists in this repository, add a small local clinician dashboard as a separate frontend module or record the required source/repository as a blocker rather than claiming API output is a dynamic dashboard. Add search state, candidate result cards with match rationale and timestamps, ambiguity selection, episode context panel, source-linked timeline/evidence view, loading/empty/error/stale-index states, and refresh after new events. Avoid presenting generated summaries as original source records. Keep the selected patient/episode visible so the clinician can verify context.
 
@@ -241,35 +242,21 @@ All business routes use `/api/v1`; refine schemas before implementation.
 
 **Exit:** the clinician can discover and select the right fictional patient/episode and see the matching evidence in the UI; API and dashboard selection remain scoped, source-linked, and visibly fresh/stale. This is a local demonstration, not a clinical deployment.
 
-## Phase 10 — Reproducible research pipeline and baseline forecasts
+## Phase 10 - Research data and model comparison
 
-**Implement:** authorized release manifests and checksums, immutable raw data outside Git, schema/unit audit, feature pipeline, patient/study partitions, window eligibility, and small reproducible training/evaluation commands. Add optional research dependencies (`numpy`, `pandas`/`pyarrow`, `scikit-learn`) at this phase, not during planning. Implement latest-value and recent-trend glucose baselines plus last-valid-week TIR baseline. Add a restricted forecast request/retrieval API; clients cannot select arbitrary filesystem model paths.
+Completed exploration, preparation and participant-independent model comparison. See [data exploration](data_exploration.md) and [model selection](final_model_selection.md).
 
-**Planned APIs:** `POST /episodes/{id}/forecast-jobs`; `GET /forecast-jobs/{id}`; `GET /episodes/{id}/forecasts`. Baseline output explicitly says `baseline`, not `TCN` or `CatBoost`.
+## Phase 11 - Model exports and FastAPI inference
 
-**Dataset protocol:** features use only information available at the forecast cutoff. Historical research data may lack arrival timestamps; state that limitation and test simulated delays separately. Namespace subject IDs by study, detect repeated participants where possible, split patients before generating windows, fit transforms only on training data, and avoid windows spanning partitions. For a chronological boundary purge any example whose feature or target interval overlaps the next partition. Keep a separate study untouched if access and overlap checks permit.
+The independent worker, durable jobs and Digital Twin endpoints are implemented. A socket HTTP replay on real PostgreSQL verified all six signals, duplicate ingestion, episode isolation and parity for 12 outputs. The local Windows app-control policy blocked a native dependency in full app startup. A focused ASGI server exercised the real routers with the PostgreSQL dependency and graph integration disabled. The pinned TimesFM download path is implemented and the cached checkpoint was exercised. A fresh checkpoint download remains to be verified. See [setup and verification](phase_reports/phase-11.md).
 
-**Target protocol:** TCN labels are observed CGM near +30/+60 minutes under a pre-agreed matching tolerance, never fabricated future interpolation. Weekly features use a closed past window; target is the following seven days' valid-slot TIR. Missing future targets are excluded with counts. Missing meal/insulin records need masks and a documented ambiguity policy. The coverage cutoffs and input-history length are research settings to freeze after the audit, not universal clinical constants.
+## Phase 12 - Longitudinal monitoring and replay
 
-**Actual gate:** hand-check window boundaries and features on fixtures; prove a future-value mutation does not change earlier features; prove patient partitions do not overlap; reload dataset artifacts reproducibly; compute baseline metrics from untouched partitions. Submit eligible and ineligible histories through HTTP and verify forecast metadata or a typed abstention reason. Compare API output with offline calculations.
+1. Connect ingestion and replay to the episode twin. Maintain personal reference bands, measured trends and persistence signals with source references.
+2. Record evidence cutoffs and model versions. Verify gaps, duplicate readings, late data and corrections.
+3. Route review candidates through approved policies and durable cases. Clinical alert validation remains open.
 
-**Exit:** defensible sample sizes, coverage/exclusion reports, split manifests, baseline results, and numerical model-promotion thresholds frozen before final test evaluation. Without enough eligible weeks, weekly training stays blocked rather than inventing targets.
-
-## Phase 11 — Train, evaluate, and serve the TCN
-
-**Implement:** optional PyTorch dependency, causal dilated temporal model with an adequate receptive field, masked/missingness-aware inputs, and separate 30/60-minute outputs. Use frozen preprocessing, training-only scaling, validation-based early stopping, seeds, artifact hashes, and a model card. Start with a small CPU prototype; choose accelerators only after profiling. Add calibrated intervals only if supported by a held-out calibration protocol; otherwise return no invented confidence percentage.
-
-**Actual gate:** verify causal behavior, input shape, no future leakage, deterministic inference on the pinned environment, and serialized artifact reload. Report MAE/RMSE in mg/dL by horizon, patient, coverage and glucose band, plus baseline differences and patient-level confidence intervals. Include clinically reviewed error analysis; low RMSE alone does not establish safe clinical use. Test insufficient/stale histories, missing optional channels, device changes, invalid artifacts, inference timeout, and concurrent requests through the forecast API.
-
-**Exit:** the pre-registered research gate passes against identical-window baselines, offline/API outputs agree within declared numeric tolerance, and p95 latency fits a recorded environment/load budget. If performance fails, keep the model unpromoted and return to experiments within this phase. No silent promotion to preserve the schedule. [TCN research](https://arxiv.org/abs/1803.01271) motivates the architecture, not assumed success.
-
-## Phase 12 — Train, evaluate, and serve weekly CatBoost
-
-**Implement:** past-week summaries, feature coverage, available demographics, and stable categorical delivery/device fields. Preserve an explicit unknown category and avoid treating unavailable characteristics as verified facts. Train regression for next-week observed TIR with a clear 0–1 internal and 0–100 display contract. Decide bounded-output transformation or clipping on validation data and document it. Save feature order, transforms, range version, target definition, split manifest, and model card.
-
-**Actual gate:** manually calculate target and coverage on a fixture; verify no next-week feature leakage, no overlapping subject split, missing/unseen category behavior, and training/serving parity. Compare percentage-point MAE/RMSE with last-valid-week TIR, report performance by patient/device/cohort and label coverage, and quantify uncertainty only with a tested method. Exercise a full two-week history, an incomplete target fixture for offline evaluation, no eligible input history, and out-of-distribution categories through the API.
-
-**Exit:** the frozen weekly research gate passes, outputs are bounded and distinguish observed from predicted TIR, and inference latency is measured. If only one cohort/device setting is supported, state that limit. [CatBoost documentation](https://catboost.ai/docs/en/concepts/faq) informs consistent categorical preprocessing.
+The redefined scope uses overnight glucose profiles. Short-horizon CGM and weekly CatBoost TIR belong to the earlier plan.
 
 ## Phase 13 — Evidence Investigator and Patient Follow-up Agent
 
@@ -281,29 +268,43 @@ All business routes use `/api/v1`; refine schemas before implementation.
 
 **Exit:** clinician summary distinguishes observations, patient words, and interpretations; unsupported claims cannot activate actions; urgent-symptom handling follows the configured clinician policy. No medical thresholds are invented by the agents.
 
-## Phase 14 — Care coordination and appointment recovery
+## Phase 14 - Medication reminders, course review and episode closure
 
-**Implement:** the third role uses approved actions, prerequisite status, patient availability/timezone, and appointment adapter results. Add offer expiry, slot holds where supported, acceptance versioning, cancellation and reschedule policy, and reconciliation. Use transactional local reservations plus provider idempotency/status checks; handle races with the external booking system. Track offer, booked, attended, and reviewed independently. Lab delay blocks booking only when the approved plan makes it a prerequisite.
+See the [Phase 14 report](phase_reports/phase-14.md) for the endpoint contract and integration evidence.
 
-**Planned APIs:** `POST /cases/{id}/follow-up-actions`; `POST /cases/{id}/slot-offers`; `POST /slot-offers/{id}/accept`; `POST /integrations/labs/events`; `POST /integrations/appointments/events`; `POST /cases/{id}/review-completion`.
+### Separate workstream - Main Orchestrator
 
-**Actual gate:** a lab delay changes feasible options, the old booking survives while an offer is pending, acceptance confirms a replacement, and booked/attended/reviewed remain separate. Test two users accepting the last slot, expired offers, provider success followed by timeout, reordered webhooks, cancellation, missed visits, duplicated callbacks, and clinician rescission during acceptance. Verify webhook authentication and replay protection. A real provider sandbox must pass before its connector is called integrated.
+`POST /api/v1/assistant/query` authenticates a clinician with a bearer token and
+accepts a question, optional episode, and optional session ID. Reuse the returned
+session ID for follow-ups. The main agent delegates structured queries to the
+Data Agent and deeper episode analysis to the Investigator. Both use the same
+clinician-scoped read layer. The API stores rendered evidence blocks and
+validates proposed citations against actual tool results.
 
-**Exit:** no double booking in acceptance fixtures, no premature cancellation, explicit blocked/unknown states, and completed follow-through evidence. If the provider lacks atomic reschedule/holds, document and test the compensation policy; the LLM cannot choose it ad hoc.
+Integration tests exercised FastAPI, scripted model tool calls, rejected citations, and conversation memory across reopened PostgreSQL checkpointer connections. Phase 15 verified a live Gemini answer with citations. The clinician reference is a local demo field. Appointment and lab integrations depend on a real provider contract or sandbox.
 
 ## Phase 15 — Integrated episode acceptance and operational readiness
 
-**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model registry/promotion and rollback controls, observed forecast outcomes once horizons mature, drift/coverage reporting, policy-based review routing, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 16.
+**Implemented:** Forecast assessments and case summaries expose the source, model version, evidence cutoff, computation time and originating request ID. The worker can switch between trusted model bundles and reports unavailable model roles independently. The outcome route matches later eligible readings without rewriting the original assessment. The signal evaluation route reports bounded coverage, absolute error and mean bias by model version. Treatment start corrections preserve both reports and reflect what was known at the requested cutoff.
 
-**Planned APIs:** extend `GET /episodes/{id}/twin` and review summaries with forecast source/version/status; authorized model-registry and operations endpoints only. Do not expose research training to patient-facing callers.
+**Operations:** The local stack under `observability/` scrapes HTTP and queue metrics, provisions a Grafana dashboard, ships application JSON logs through Alloy to Loki, and routes test alerts to a loopback receiver. Audit records stay in PostgreSQL. Access and retention for deployed audit data require the host application's identity and retention policy.
 
-**Actual gate:** execute the entire fictional Meera scenario from uploaded prescription through clinician approval, observations, actual-start correction, available forecasts, sourced review, lab delay, accepted replacement, attendance and clinician review. Repeat with late data, absent forecasts, model rollback, DB/graph/provider outage, worker crash, consent withdrawal, and stale approval. Confirm before/after chronology updates without rewriting old assessments.
+**Acceptance entry point:** `python -m scripts.check_phase15 path/to/fictional-prescription.png` makes real HTTP calls against the API and requires both workers, configured databases, a local model runtime, and Gemini. See the README for startup. The run checks extraction, clinician approval and stale approval, start correction, insufficient history, real TCN inference, late data, investigation, cited assistant output, patient reply, clinician review, reminder delivery, and closure.
 
-**Observability gate:** cause known errors/queue delays, see metric changes in Prometheus/Grafana, find a sanitized log in Loki through Alloy, and test an operational alert to a local/test receiver. Verify no patient text or identifiers in telemetry labels/logs; log failure must not block clinical record transactions. Load-test a declared hardware/data/concurrency profile and record latency, error rate and backlog recovery. Do not invent scale claims.
+**Measured locally:** On the 16 logical CPU Windows host, 120 loopback requests with eight concurrent clients across readiness, the fictional episode twin and step history completed with zero HTTP errors, 86.8 ms median and 233.3 ms p95. The stale approval incremented Prometheus's 409 count and reached Loki through Alloy with a request ID and route template. Grafana loaded the provisioned dashboard. These numbers cover local reads without model calls. Held-out Human Rhythms sleep and TOLIFE SpO₂ replays exercise the separate model worker. Clinician usefulness and clinical validation remain pending.
 
-**Exit:** complete HTTP/database/worker evidence, regression tests green, model results separated from workflow correctness, and clinician usefulness evaluation explicitly pending unless actually performed. No supervised clinical pilot is inferred from a software demonstration.
+**Live run:** The fictional episode reached closure using Gemini 3.5 Flash with low reasoning, PostgreSQL, Neo4j, Redis, a real TCN artifact and both standalone workers. The clinician assistant returned an accepted cited answer. The automated case investigation and reply interpretation ran against Gemini, and their citation guards rejected unsupported formatting in this run. The patient's original words remained available for the clinician's decision. The reminder appeared in the subscribed feed and disappeared after unsubscribe.
+
+**Recovery checks:** The local forecast runtime isolated a missing artifact, selected the previous bundle and restored the original version. Restarting the forecast worker cleared 12 due jobs within 26.6 seconds of the backlog check. A refused Neo4j connection left the SQL twin available. A refused PostgreSQL connection produced readiness 503 while liveness stayed 200. An earlier extraction failure with live Gemini returned a safe 503. Prometheus detected the stopped API and Alertmanager delivered the alert to the local receiver. Both scrape targets recovered after the API restarted.
+
+**Regression:** 77 tests passed with local integration tests enabled. Ruff and the migration head check passed.
 
 ## Phase 16 — Docker packaging and clean-machine verification
+
+The API-only Compose service was built and run on Docker Desktop against the
+existing PostgreSQL, Neo4j, and Redis services. Liveness, readiness, OpenAPI,
+metrics, an authenticated record read, and cross-doctor denial passed over HTTP.
+The API is published on loopback port 8000.
 
 **Implement last:** pinned, non-root API/worker images; Compose profiles for PostgreSQL, Neo4j, API, worker/scheduler, Prometheus, Grafana, Loki, and Alloy; migrations as a controlled one-shot step; named volumes, private service networks, health checks, restart behavior, secrets injection, backup/restore and startup/shutdown instructions. Optional CPU inference/training profiles keep heavy research dependencies separate. Add an artifact store service only if the chosen adapter needs one. Use compatible explicitly selected service versions, not floating `latest` tags.
 

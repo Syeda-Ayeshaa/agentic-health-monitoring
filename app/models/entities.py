@@ -37,6 +37,35 @@ class Patient(Base):
     )
 
 
+class Clinician(Base):
+    __tablename__ = "clinicians"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    external_ref: Mapped[str] = mapped_column(String(128), unique=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    timezone: Mapped[str] = mapped_column(String(80), default="UTC")
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ClinicianPatient(Base):
+    __tablename__ = "clinician_patients"
+
+    clinician_id: Mapped[UUID] = mapped_column(ForeignKey("clinicians.id"), primary_key=True)
+    patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id"), primary_key=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ClinicianChat(Base):
+    __tablename__ = "clinician_chats"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    clinician_id: Mapped[UUID] = mapped_column(ForeignKey("clinicians.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    patient_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    messages: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Episode(Base):
     __tablename__ = "episodes"
     __table_args__ = (
@@ -58,6 +87,8 @@ class Episode(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closure_outcome: Mapped[str | None] = mapped_column(String(1000))
+    reminder_subscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -117,7 +148,9 @@ class Observation(Base):
             "patient_id", "source", "source_event_id", name="uq_observations_source_event"
         ),
         CheckConstraint(
-            "observation_type IN ('glucose', 'insulin_delivery', 'meal')",
+            "observation_type IN ('glucose', 'insulin_delivery', 'meal', "
+            "'heart_rate_summary', 'sleep_summary', 'steps', "
+            "'glucose_hourly', 'breathing_rate', 'spo2')",
             name="ck_observations_type",
         ),
         CheckConstraint("value > 0", name="ck_observations_value_positive"),
@@ -342,7 +375,7 @@ class WorkflowJob(Base):
     __table_args__ = (
         CheckConstraint(
             "job_type IN ('case.start', 'case.resume', 'reminder.deliver', "
-            "'reminder.expand_schedule')",
+            "'reminder.expand_schedule', 'medication.course_review')",
             name="ck_workflow_jobs_type",
         ),
         CheckConstraint(
@@ -520,5 +553,71 @@ class ReminderAcknowledgment(Base):
     )
     acknowledgment: Mapped[str] = mapped_column(String(24), nullable=False)
     acknowledged_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ForecastJob(Base):
+    __tablename__ = "forecast_jobs"
+    __table_args__ = (
+        Index(
+            "ix_forecast_jobs_due",
+            "available_at",
+            "created_at",
+            postgresql_where=text("result IS NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    episode_id: Mapped[UUID] = mapped_column(
+        ForeignKey("episodes.id", ondelete="RESTRICT"), index=True
+    )
+    signal: Mapped[str] = mapped_column(String(32))
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class CaseInvestigation(Base):
+    __tablename__ = "case_investigations"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('investigator', 'reply_interpreter')",
+            name="ck_case_investigations_role",
+        ),
+        CheckConstraint(
+            "guard_status IN ('accepted', 'abstained', 'rejected')",
+            name="ck_case_investigations_guard_status",
+        ),
+        Index("ix_case_investigations_case_created", "case_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    case_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("workflow_cases.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("episodes.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(24), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    evidence_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    output: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    guard_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -14,9 +14,18 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
-            "request_id": request_id_context.get(),
+            "request_id": getattr(record, "request_id", None) or request_id_context.get(),
         }
-        for key in ("method", "route", "status_code", "duration_ms", "error_code"):
+        for key in (
+            "method",
+            "route",
+            "status_code",
+            "duration_ms",
+            "error_code",
+            "job_type",
+            "signal",
+            "outcome",
+        ):
             if hasattr(record, key):
                 payload[key] = getattr(record, key)
         # Do not serialize exception messages, bodies, headers, or query strings:
@@ -45,6 +54,9 @@ def configure_logging(level: str) -> None:
                 "uvicorn.error": {"handlers": ["stdout"], "level": level, "propagate": False},
                 "uvicorn.access": {"handlers": [], "propagate": False},
                 "httpx": {"level": "WARNING"},
+                "httpx2": {"level": "WARNING"},
+                "google_genai": {"level": "CRITICAL"},
+                "neo4j.notifications": {"level": "ERROR"},
             },
         }
     )

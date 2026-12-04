@@ -1,5 +1,6 @@
 .venv/
 .env
+.env.docker
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -8,7 +9,10 @@ __pycache__/
 logs/
 var/prescriptions/
 var/embeddings/
+var/phase15-logs/
 .coverage
 htmlcov/
 
 .uv-cache/
+data/
+models/forecast/timesfm25/

@@ -5,7 +5,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ObservationType = Literal["glucose", "insulin_delivery", "meal"]
+ObservationType = Literal[
+    "glucose",
+    "insulin_delivery",
+    "meal",
+    "heart_rate_summary",
+    "sleep_summary",
+    "steps",
+    "glucose_hourly",
+    "breathing_rate",
+    "spo2",
+]
 PatientReportType = Literal["treatment_start", "dose_acknowledgement", "symptom", "barrier", "note"]
 TimePrecision = Literal["exact", "date", "approximate", "unknown"]
 ObservationTimePrecision = Literal["exact", "minute", "approximate", "unknown"]
@@ -88,6 +98,7 @@ class PatientReportCreate(BaseModel):
     report_type: PatientReportType
     original_text: str = Field(min_length=1, max_length=4000)
     details: dict[str, Any] = Field(default_factory=dict)
+    supersedes_report_id: UUID | None = None
     happened_at: datetime | None = None
     happened_on: date | None = None
     time_precision: TimePrecision = "unknown"
@@ -101,6 +112,10 @@ class PatientReportCreate(BaseModel):
 
     @model_validator(mode="after")
     def precision_matches_time(self):
+        if self.supersedes_report_id and self.report_type != "treatment_start":
+            raise ValueError("Only treatment start reports can supersede earlier reports")
+        if "supersedes_report_id" in self.details:
+            raise ValueError("Pass supersedes_report_id as a report field")
         if self.time_precision == "exact" and self.happened_at is None:
             raise ValueError("exact time precision requires happened_at")
         if self.time_precision == "date" and (self.happened_on is None or self.happened_at):

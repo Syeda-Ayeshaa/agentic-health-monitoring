@@ -18,6 +18,7 @@ from app.models.entities import (
     Episode,
     GraphOutboxEvent,
 )
+from app.services.episodes import require_open_episode
 from app.services.reminder_schedules import activate_version_schedules
 
 
@@ -38,6 +39,7 @@ async def _get_plan_for_update(session: AsyncSession, care_plan_id: UUID) -> Car
     )
     if plan is None:
         raise AppError(ErrorCode.NOT_FOUND, "Care plan not found.", 404)
+    await require_open_episode(session, plan.episode_id)
     return plan
 
 
@@ -54,9 +56,7 @@ async def create_care_plan(
     session: AsyncSession, episode_id: UUID, data: CarePlanCreate, request_id: str
 ) -> tuple[CarePlan, list[CarePlanVersion]]:
     async with session.begin():
-        episode_exists = await session.scalar(select(Episode.id).where(Episode.id == episode_id))
-        if episode_exists is None:
-            raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
+        await require_open_episode(session, episode_id)
         plan = CarePlan(episode_id=episode_id)
         session.add(plan)
         await session.flush()

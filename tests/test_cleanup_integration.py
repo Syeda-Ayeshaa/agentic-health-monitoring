@@ -79,7 +79,8 @@ async def graph(db):
         async with db.sessions() as session:
             ids = []
             for table in Base.metadata.sorted_tables:
-                ids.extend(str(value) for value in await session.scalars(select(table.c.id)))
+                if "id" in table.c:
+                    ids.extend(str(value) for value in await session.scalars(select(table.c.id)))
         async with driver.session(database=settings.neo4j_database) as neo:
             await neo.run(
                 "MATCH (n) WHERE n.id IN $ids OR n.patient_id=$patient_id "
@@ -1093,3 +1094,302 @@ asyncio.run(main())
     await initialize_rag_indexes(driver, database, 384)
     result = await process_graph_outbox(db.sessions, driver, database, embeddings=Embeddings())
     assert result["processed"] == 1 and result["failed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_phase14_medication_subscription_course_review_and_closure(db, monkeypatch):
+    import httpx
+    from fastapi import FastAPI, Request
+
+    from app.api.dependencies import get_postgres_session
+    from app.api.v1 import care_plans, episodes, observations, workflows
+    from app.core.errors import register_exception_handlers
+    from app.models.entities import Reminder, ReminderSchedule, WorkflowCase
+    from app.services import workflows as worker
+    from app.services.reminder_schedules import review_medication_course
+
+    app = FastAPI()
+    register_exception_handlers(app)
+    for router in (
+        episodes.router,
+        observations.router,
+        workflows.episode_router,
+        workflows.case_router,
+        care_plans.episode_router,
+        care_plans.care_plan_router,
+    ):
+        app.include_router(router)
+
+    @app.middleware("http")
+    async def request_id(request: Request, call_next):
+        request.state.request_id = str(uuid4())
+        return await call_next(request)
+
+    async def session_override():
+        async with db.sessions() as session:
+            yield session
+
+    app.dependency_overrides[get_postgres_session] = session_override
+    prefix = f"/episodes/{db.episode.id}"
+    subscription = f"{prefix}/reminder-subscription"
+    now = datetime.now(UTC)
+    end = now.date() + timedelta(days=1)
+    medication = {
+        "medication_name": "Demo medication",
+        "reminder_schedule": {
+            "frequency": "daily",
+            "local_times": ["12:00"],
+            "timezone": "UTC",
+            "end_date": end.isoformat(),
+        },
+    }
+    draft = {"title": "Fictional course", "content": {"medications": [medication]}}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(f"{prefix}/care-plans", json=draft)
+        assert response.status_code == 201, response.text
+        plan_path = "/care-plans/" + response.json()["id"]
+        assert (await client.get(f"{prefix}/reminder-schedules")).json() == []
+        response = await client.put(subscription, json={"enabled": True})
+        assert response.json() == {"enabled": True}
+        assert (await client.get(subscription + "/messages")).json() == []
+        approve = {"version_number": 1, "expected_active_version": 0, "approved_by": "demo"}
+        assert (await client.post(plan_path + "/approve", json=approve)).status_code == 200
+        assert await worker.process_one_workflow_job(db.sessions, MemorySaver())
+        async with db.sessions() as session:
+            schedule = await session.scalar(select(ReminderSchedule))
+            reminder = await session.scalar(select(Reminder).order_by(Reminder.scheduled_at))
+            review_job = await session.scalar(
+                select(WorkflowJob).where(WorkflowJob.job_type == "medication.course_review")
+            )
+            assert review_job.available_at.date() == end + timedelta(days=1)
+        await worker._run_reminder_delivery(db.sessions, reminder.id)
+        assert len((await client.get(subscription + "/messages")).json()) == 1
+        assert (await client.put(subscription, json={"enabled": False})).status_code == 200
+        assert (await client.get(subscription + "/messages")).json() == []
+        await review_medication_course(db.sessions, schedule.id, now=now)
+        assert (await client.get(f"{prefix}/cases")).json() == []
+
+        async def run_course_due(sessions, schedule_id):
+            await review_medication_course(sessions, schedule_id, now=review_job.available_at)
+
+        monkeypatch.setattr(worker, "review_medication_course", run_course_due)
+        async with db.sessions.begin() as session:
+            row = await session.get(WorkflowJob, review_job.id)
+            row.available_at = now - timedelta(minutes=1)
+        assert await worker.process_one_workflow_job(db.sessions, MemorySaver())
+        await run_course_due(db.sessions, schedule.id)
+        (case,) = (await client.get(f"{prefix}/cases")).json()
+        assert case["case_type"] == "medication_course_review"
+        assert case["status"] == "waiting_clinician"
+        response = await client.post(
+            f"/cases/{case['id']}/review-completion", json={"recorded_by": "demo"}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "resolved"
+        schedules = (await client.get(f"{prefix}/reminder-schedules")).json()
+        assert len(schedules) == 1
+
+        replacement = {**draft, "expected_latest_version": 1}
+        assert (await client.post(plan_path + "/versions", json=replacement)).status_code == 201
+        assert len((await client.get(f"{prefix}/reminder-schedules")).json()) == 1
+        assert (
+            await client.post(
+                plan_path + "/approve",
+                json={**approve, "version_number": 2, "expected_active_version": 1},
+            )
+        ).status_code == 200
+        assert len((await client.get(f"{prefix}/reminder-schedules")).json()) == 2
+        response = await client.post(
+            f"{prefix}/close", json={"outcome": "Course reviewed", "recorded_by": "demo"}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "closed"
+        assert response.json()["closure_outcome"] == "Course reviewed"
+        assert (
+            await client.post(
+                f"{prefix}/observations/batches", json=batch().model_dump(mode="json")
+            )
+        ).status_code == 409
+        assert (
+            await client.post(
+                f"{prefix}/patient-reports",
+                json={"report_type": "symptom", "original_text": "Fictional report"},
+            )
+        ).status_code == 409
+        assert (await client.put(subscription, json={"enabled": True})).status_code == 409
+    async with db.sessions() as session:
+        assert await session.scalar(select(func.count()).select_from(WorkflowCase)) == 1
+        assert (
+            await session.scalar(
+                select(func.count()).select_from(Reminder).where(Reminder.status == "scheduled")
+            )
+            == 0
+        )
+
+
+@pytest.mark.asyncio
+async def test_main_orchestrator_delegates_and_recovers_scoped_memory(db, monkeypatch):
+    import json
+    from uuid import UUID
+
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from sqlalchemy.engine import make_url
+
+    from app.clients.container import Clients
+    from app.models.assistant import AssistantQuery
+    from app.services.agents import orchestrator
+    from app.services.observations import ingest_observation_batch
+
+    async with db.sessions() as session:
+        result = await ingest_observation_batch(session, db.episode.id, batch(), str(uuid4()))
+    evidence = str(result["observations"][0].id)
+    delegated = []
+    history_lengths = []
+
+    async def investigate(_sessions, _clients, _database, episode_id, question, *, scoped):
+        assert scoped and episode_id == db.episode.id
+        delegated.append(question)
+        return {
+            "guard_status": "accepted",
+            "output": {
+                "findings": [
+                    {"statement": f"A reading was recorded [{evidence}].", "citations": [evidence]}
+                ]
+            },
+        }
+
+    class ScriptedModel(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "scripted"
+
+        def bind_tools(self, tools, **kwargs):
+            assert "search_cohort_rag" not in {tool.name for tool in tools}
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            if isinstance(messages[-1], HumanMessage):
+                question = json.loads(messages[-1].content)["question"]
+                history_lengths.append(sum(isinstance(m, HumanMessage) for m in messages))
+                if question == "Unsupported claim":
+                    ungrounded = str(uuid4())
+                    return ChatResult(
+                        generations=[
+                            ChatGeneration(
+                                message=AIMessage(
+                                    content=json.dumps(
+                                        {
+                                            "findings": [
+                                                {
+                                                    "statement": f"Unsupported [{ungrounded}]",
+                                                    "citations": [ungrounded],
+                                                }
+                                            ]
+                                        }
+                                    ),
+                                )
+                            )
+                        ]
+                    )
+                message = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "investigate_episode",
+                            "args": {"question": question},
+                            "id": str(uuid4()),
+                        }
+                    ],
+                )
+            else:
+                assert isinstance(messages[-1], ToolMessage)
+                response = json.loads(messages[-1].content)
+                message = AIMessage(content=json.dumps(response["output"]))
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
+    monkeypatch.setattr(orchestrator, "investigate_episode", investigate)
+    url = make_url(get_settings().postgres_url.get_secret_value()).set(drivername="postgresql")
+    dsn = url.render_as_string(hide_password=False)
+    async with AsyncPostgresSaver.from_conn_string(dsn) as saver:
+        await saver.setup()
+        clients = Clients(sessions=db.sessions, llm=ScriptedModel(), checkpointer=saver)
+        request = AssistantQuery(
+            episode_id=db.episode.id,
+            clinician_ref="demo",
+            question="Investigate the recorded reading and its context",
+        )
+        first = (await orchestrator.query_assistant(clients, "neo4j", request)).model_dump(
+            mode="json"
+        )
+        assert first["status"] == "accepted"
+        assert first["citations"] == [evidence]
+    async with AsyncPostgresSaver.from_conn_string(dsn) as saver:
+        clients = Clients(sessions=db.sessions, llm=ScriptedModel(), checkpointer=saver)
+        followup = request.model_copy(
+            update={"session_id": UUID(first["session_id"]), "question": "What changed?"}
+        )
+        assert (await orchestrator.query_assistant(clients, "neo4j", followup)).status == "accepted"
+        separate = followup.model_copy(update={"clinician_ref": "another-demo"})
+        assert (await orchestrator.query_assistant(clients, "neo4j", separate)).status == "accepted"
+        unsupported = request.model_copy(update={"question": "Unsupported claim"})
+        assert (
+            await orchestrator.query_assistant(clients, "neo4j", unsupported)
+        ).status == "abstained"
+    assert history_lengths == [1, 2, 1, 1]
+    assert delegated == [request.question, followup.question, followup.question]
+
+
+@pytest.mark.asyncio
+async def test_forecast_outcome_uses_mature_target_and_matching_series(db):
+    from app.models.entities import ForecastJob
+    from app.services.forecast_outcomes import forecast_outcome
+
+    now = datetime.now(UTC)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    job = ForecastJob(
+        episode_id=db.episode.id,
+        signal="steps",
+        result={
+            "computed_at": (start - timedelta(hours=2)).isoformat(),
+            "target_times": [start.isoformat()],
+            "horizon": "next_day",
+            "source": "verified",
+            "source_device": None,
+            "unit": "steps",
+            "forecasts": {"forecast": {"status": "ready", "values": [5000]}},
+        },
+    )
+    async with db.sessions.begin() as session:
+        actual = Observation(
+            id=uuid4(),
+            episode_id=db.episode.id,
+            patient_id=db.patient.id,
+            observed_at=start + timedelta(hours=12),
+            received_at=now,
+            observation_type="steps",
+            source="verified",
+            source_event_id="actual",
+            time_precision="exact",
+            unit="steps",
+            value=5200,
+        )
+        session.add(actual)
+        await session.flush()
+        assert await forecast_outcome(session, job, start) == {"status": "pending"}
+        result = await forecast_outcome(session, job, now)
+        assert result == {
+            "status": "observed",
+            "observed_values": [5200],
+            "observation_ids": [str(actual.id)],
+            "signed_error": 200,
+            "absolute_error": 200,
+        }
+        job.result["source"] = "another-source"
+        assert await forecast_outcome(session, job, now) == {"status": "missing"}
+        job.result["computed_at"] = start.isoformat()
+        assert await forecast_outcome(session, job, now) == {"status": "retrospective"}

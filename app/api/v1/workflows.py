@@ -6,11 +6,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_postgres_session
 from app.models.errors import ErrorResponse
 from app.models.workflows import (
+    CaseEvidenceResponse,
+    CaseInvestigationResponse,
+    CaseQuestionsResponse,
+    CaseReviewCompletion,
+    CaseReviewSummaryResponse,
     ReminderAcknowledgeCreate,
     ReminderAcknowledgmentResponse,
     ReminderResponse,
     ReminderScheduleCreate,
     ReminderScheduleResponse,
+    ReminderSubscription,
     WorkflowCaseCreate,
     WorkflowCaseDecisionCreate,
     WorkflowCaseDecisionResponse,
@@ -25,8 +31,14 @@ from app.services.workflows import (
     create_reminder,
     decide_case,
     get_case,
+    get_case_evidence_view,
+    get_case_questions_view,
+    get_case_review_summary,
+    list_episode_cases,
     list_episode_reminder_schedules,
     list_episode_reminders,
+    list_subscribed_reminders,
+    set_reminder_subscription,
 )
 
 episode_router = APIRouter(prefix="/episodes", tags=["Cases and reminders"])
@@ -198,3 +210,120 @@ async def acknowledge_episode_reminder(
         patient_report_id=acknowledgment.report_id,
         acknowledged_at=acknowledgment.acknowledged_at,
     )
+
+
+@case_router.post(
+    "/{case_id}/investigations",
+    response_model=CaseInvestigationResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {"model": ErrorResponse}},
+)
+async def run_case_investigation(
+    case_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseInvestigationResponse:
+    await get_case(session, case_id)
+    from app.services.agents.investigator import investigate_case
+
+    clients = request.app.state.clients
+    sessions = clients.sessions
+    row = await investigate_case(
+        sessions, clients, request.app.state.settings.neo4j_database, case_id
+    )
+    return CaseInvestigationResponse.model_validate(row)
+
+
+@case_router.get(
+    "/{case_id}/evidence",
+    response_model=CaseEvidenceResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_case_evidence(
+    case_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseEvidenceResponse:
+    clients = request.app.state.clients
+    data = await get_case_evidence_view(
+        session, clients.neo4j, request.app.state.settings.neo4j_database, case_id
+    )
+    return CaseEvidenceResponse.model_validate(data)
+
+
+@case_router.get(
+    "/{case_id}/questions",
+    response_model=CaseQuestionsResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_case_questions(
+    case_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseQuestionsResponse:
+    return CaseQuestionsResponse.model_validate(await get_case_questions_view(session, case_id))
+
+
+@case_router.get(
+    "/{case_id}/review-summary",
+    response_model=CaseReviewSummaryResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_case_review_summary(
+    case_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseReviewSummaryResponse:
+    return CaseReviewSummaryResponse.model_validate(await get_case_review_summary(session, case_id))
+
+
+@case_router.post("/{case_id}/review-completion", response_model=WorkflowCaseResponse)
+async def complete_case_review(
+    case_id: UUID,
+    payload: CaseReviewCompletion,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> WorkflowCaseResponse:
+    return await record_case_decision(
+        case_id,
+        WorkflowCaseDecisionCreate(decision="review_complete", **payload.model_dump()),
+        request,
+        session,
+    )
+
+
+@episode_router.put("/{episode_id}/reminder-subscription", response_model=ReminderSubscription)
+async def update_reminder_subscription(
+    episode_id: UUID,
+    payload: ReminderSubscription,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> ReminderSubscription:
+    await set_reminder_subscription(session, episode_id, payload.enabled, request.state.request_id)
+    return payload
+
+
+@episode_router.get(
+    "/{episode_id}/reminder-subscription/messages", response_model=list[ReminderResponse]
+)
+async def read_reminder_messages(
+    episode_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    session: AsyncSession = Depends(get_postgres_session),
+) -> list[ReminderResponse]:
+    return [
+        ReminderResponse.model_validate(item)
+        for item in await list_subscribed_reminders(session, episode_id, limit, offset)
+    ]
+
+
+@episode_router.get("/{episode_id}/cases", response_model=list[WorkflowCaseResponse])
+async def read_episode_cases(
+    episode_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    session: AsyncSession = Depends(get_postgres_session),
+) -> list[WorkflowCaseResponse]:
+    return [
+        _case_response(case)
+        for case in await list_episode_cases(session, episode_id, limit, offset)
+    ]
