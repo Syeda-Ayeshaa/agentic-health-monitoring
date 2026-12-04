@@ -1,0 +1,113 @@
+{
+  "Heart_Rate_Summary/forecast": {
+    "model": "last",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "bpm"
+  },
+  "Heart_Rate_Summary/persistence": {
+    "model": "last",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "bpm"
+  },
+  "Sleep_Summary/forecast": {
+    "model": "TCN",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "minutes",
+    "file": "Sleep_Summary_TCN.pt"
+  },
+  "Sleep_Summary/persistence": {
+    "model": "TimesFM",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "minutes",
+    "file": "timesfm25"
+  },
+  "Steps/forecast": {
+    "model": "TCN",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "steps",
+    "file": "Steps_TCN.pt"
+  },
+  "Steps/persistence": {
+    "model": "last",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "steps"
+  },
+  "glucose/forecast": {
+    "model": "TCN",
+    "shape": [
+      7,
+      6
+    ],
+    "unit": "mmol/L",
+    "file": "glucose_TCN.pt"
+  },
+  "glucose/persistence": {
+    "model": "StateTransformer",
+    "shape": [
+      7,
+      6
+    ],
+    "unit": "mmol/L",
+    "file": "glucose_StateTransformer.pt"
+  },
+  "SpO2/forecast": {
+    "model": "kalman",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "percent"
+  },
+  "SpO2/persistence": {
+    "model": "TimesFM",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "percent",
+    "file": "timesfm25"
+  },
+  "rf_mean/forecast": {
+    "model": "StateTransformer",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "breaths/min",
+    "file": "rf_mean_StateTransformer.pt"
+  },
+  "rf_mean/persistence": {
+    "model": "last",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "breaths/min"
+  },
+  "BarKA_steps/forecast": {
+    "model": "kalman",
+    "shape": [
+      7,
+      1
+    ],
+    "unit": "steps"
+  }
+}

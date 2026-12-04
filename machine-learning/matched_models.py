@@ -13,7 +13,7 @@ class StateTransformer(nn.Module):
         self.decay = nn.Parameter(torch.zeros(channels))
         self.embed = nn.Linear(2 * channels, 16)
         self.position = nn.Parameter(torch.randn(7, 16) * 0.02)
-        self.encoder = nn.TransformerEncoderLayer(16, 2, 32, dropout=0, batch_first=True)
+        self.encoder = nn.TransformerEncoderLayer(16, 2, 32, dropout=0.0, batch_first=True)
         self.head = nn.Linear(16, channels)
 
     def forward(self, x):

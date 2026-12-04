@@ -13,3 +13,4 @@ htmlcov/
 
 .uv-cache/
 data/
+models/forecast/timesfm25/
