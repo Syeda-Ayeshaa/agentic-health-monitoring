@@ -55,3 +55,7 @@ StateTransformer      44 1945 1980.968     0.978
 ~~~
 
 Adapters and full comparison CSV live under data/forecast_benchmark. For TOLIFE the five adapters are research fold fits. The SpO2 target is session-indexed. Forecast selection is distinct from tracking a personal baseline, and persistence is not a clinical endpoint.
+
+## Export bundle
+
+The [executed notebook](../machine-learning/07_final_model_export.ipynb) verified offline loading of 13 routes. The [bundle](../models/forecast/) contains five trained weights, the manifest, loader and evaluation results. Git ignores the local TimesFM checkpoint directory. FastAPI loading and automatic provisioning remain in [Phase 11](tracker.md#phase-11---model-exports-and-fastapi-inference).

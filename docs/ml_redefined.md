@@ -1,5 +1,8 @@
 # Wearable Recovery Digital Twin — redefined ML plan
 
+See [model selection](final_model_selection.md) for executed results and [the tracker](tracker.md) for implementation status.
+
+
 ## 1. Project decision
 
 Build a patient-specific digital twin that follows measurements over time, connects them to a care episode, and gives the patient or care team evidence for the next check-in. It keeps measured values, patient-reported facts, and model estimates identifiable. The twin can show that a signal is returning toward its usual range, has stayed outside that range, or has too little recent data to assess.

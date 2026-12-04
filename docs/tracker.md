@@ -1,6 +1,6 @@
 # Project tracker
 
-Updated: 2026-12-02 (Asia/Calcutta). Source: current working tree, including the cleanup and verification below.
+Updated: 2026-12-04 (Asia/Calcutta). Source: current working tree, including the cleanup and verification below.
 
 This is the **only current roadmap, progress ledger, blocker list, and resumption file**.
 Read [project_idea.md](project_idea.md) for product requirements, [research_notes.md](research_notes.md)
@@ -10,10 +10,7 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 
 ## How much is done
 
-**9 of 17 phases have verification for the localhost fictional-data scope;
-Phase 10 exploration is in progress; 7 later phases have not started.** That is 53% of phases
-verified, not 47% of engineering effort or production readiness. Forecasting, the three
-clinical agent roles, the clinician UI, and real integration work are still substantial.
+Phases 0-8 are verified for the local demo. Phase 10 research is verified. Phase 11 offline exports are verified and API serving remains open.
 
 | Phase | Deliverable | Status | Evidence and remaining boundary |
 |---|---|---|---|
@@ -27,9 +24,9 @@ clinical agent roles, the clinician UI, and real integration work are still subs
 | 7 | Durable cases, waits, recurring reminders | VERIFIED | [Report](phase_reports/phase-07.md). Explicit approved schedules activate automatically; delivery is simulated. No extraction job handler. |
 | 8 | Hybrid discovery, evidence packs, Q&A | VERIFIED | [Report](phase_reports/phase-08.md). Typed filters, decisions/metadata, four-query fictional relevance check, image HTTP flow and local recovery/restart checks pass. Small fixture only; no clinical or scale claim. |
 | 9 | Clinician search/dashboard | NOT_STARTED | Deferred by user direction until backend data/ML work. No frontend source in this repository. |
-| 10 | Research pipeline and forecast baselines | IN_PROGRESS | Local raw Loop and harmonized Parquet files acquired; read-only exploration notebooks underway. Transformations, provenance reconciliation, baseline evaluation and forecast APIs remain. |
-| 11 | TCN +30/+60-minute forecasts | NOT_STARTED | Depends on Phase 10; no training/serving code or model artifact. |
-| 12 | CatBoost next-week TIR | NOT_STARTED | Depends on Phase 10 and eligible consecutive weeks. |
+| 10 | Data preparation and model comparison | VERIFIED | Prepared cohorts, participant splits and matched offline comparisons. |
+| 11 | Model exports and FastAPI inference | IN_PROGRESS | Offline training, export and reload passed. API loading, downloading and inference remain. |
+| 12 | Longitudinal monitoring and replay | NOT_STARTED | Connect personal reference bands and forecasts to the episode twin. |
 | 13 | Investigator and Patient Follow-up Agent | NOT_STARTED | Factory and a wait graph exist; these clinical reasoning roles do not. |
 | 14 | Coordination and appointment recovery | NOT_STARTED | No booking/lab connector or coordination agent; contracts missing. |
 | 15 | Integrated acceptance and operations | NOT_STARTED | Full journey, model lifecycle, monitoring stack and load/recovery evidence pending. |
@@ -163,37 +160,9 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 - SQLAlchemy 2.1.9 was rebuilt without native extensions under Windows application control.
   PDF verification remains deferred by user direction; no PDF support removal or fake pass.
 
-## Next implementation: Phase 10; Phase 9 deferred
+## Next implementation
 
-By user direction, finish backend data/ML before the clinician dashboard. Research notebooks
-live in `machine-learning/` and use the main `.venv` with the `research` extra.
-No cleaning, imputation, split assignment or training is applied by the exploration notebook.
-Phase 9 is deferred. The Phase 8
-local fictional-data scope is accepted; wider relevance cohorts, sustained load, full service
-shutdown/restart and crash-during-work matrices remain Phase 15 operations acceptance.
-Historical case reconstruction remains explicitly unavailable. No real clinical deployment,
-provider extraction accuracy or clean-machine acceptance is inferred.
-
-Then proceed through the existing phase definitions below:
-
-| Phase | Implementation steps remaining |
-|---|---|
-| 9 | Build clinician search/results UI; episode evidence/twin/brief views; uncertainty/freshness and source navigation; verify the browser-to-worker flow. |
-| 10 | Audit acquired local datasets and their provenance/units/missingness/licenses; define subject/time splits, leakage checks and persistence baselines. |
-| 11 | Implement TCN +30/+60-minute forecasts, naive baselines, abstention/coverage, versioned inference and cohort/latency evaluation. Requires Phase 10. |
-| 12 | Implement eligible-week features and CatBoost next-week TIR; compare last-week baseline; verify no next-week leakage and serving parity. Requires Phase 10. |
-| 13 | Add evidence Investigator and Patient Follow-up roles; typed evidence-linked actions, bounded multi-turn follow-up, policy-driven escalation and clinician review. |
-| 14 | Add coordination, lab/appointment adapters, confirmed/idempotent booking recovery, explicit episode completion/outcomes and sandbox verification. Requires connector/policy inputs. |
-| 15 | Integrate the whole fictional journey; model promotion/rollback, retained assessment provenance, real observability/alerts and measured load/outage/restart acceptance. |
-| 16 | Package pinned API/worker/services with Docker/Compose, secrets/volumes/health checks; prove clean-machine install, backup/restore and rollback. Packaging remains last. |
-
-Existing Phase 8 routes: `POST /api/v1/clinician/search`,
-`POST /api/v1/episodes/{episode_id}/search-summary/refresh`,
-`GET /api/v1/episodes/{episode_id}/evidence-pack`,
-`POST /api/v1/episodes/{episode_id}/questions`, and
-`GET /api/v1/episodes/{episode_id}/pre-visit-brief`.
-The evidence-pack route is episode-scoped; the old planned `/cases/{id}/evidence-pack`
-contract was not implemented.
+Finish Phase 11 serving, then Phase 12 monitoring and replay and Phases 13-16. Phase 9 remains deferred during backend work.
 
 ## Carryover work outside Phase 8
 
@@ -244,35 +213,23 @@ All business routes use `/api/v1`; refine schemas before implementation.
 
 **Exit:** the clinician can discover and select the right fictional patient/episode and see the matching evidence in the UI; API and dashboard selection remain scoped, source-linked, and visibly fresh/stale. This is a local demonstration, not a clinical deployment.
 
-## Phase 10 — Reproducible research pipeline and baseline forecasts
+## Phase 10 - Research data and model comparison
 
-**Implement:** authorized release manifests and checksums, immutable raw data outside Git, schema/unit audit, feature pipeline, patient/study partitions, window eligibility, and small reproducible training/evaluation commands. Add optional research dependencies (`numpy`, `pandas`/`pyarrow`, `scikit-learn`) at this phase, not during planning. Implement latest-value and recent-trend glucose baselines plus last-valid-week TIR baseline. Add a restricted forecast request/retrieval API; clients cannot select arbitrary filesystem model paths.
+Completed exploration, preparation and participant-independent model comparison. See [data exploration](data_exploration.md) and [model selection](final_model_selection.md).
 
-**Planned APIs:** `POST /episodes/{id}/forecast-jobs`; `GET /forecast-jobs/{id}`; `GET /episodes/{id}/forecasts`. Baseline output explicitly says `baseline`, not `TCN` or `CatBoost`.
+## Phase 11 - Model exports and FastAPI inference
 
-**Dataset protocol:** features use only information available at the forecast cutoff. Historical research data may lack arrival timestamps; state that limitation and test simulated delays separately. Namespace subject IDs by study, detect repeated participants where possible, split patients before generating windows, fit transforms only on training data, and avoid windows spanning partitions. For a chronological boundary purge any example whose feature or target interval overlaps the next partition. Keep a separate study untouched if access and overlap checks permit.
+1. Load the versioned manifest and local weights. Download frozen TimesFM from a pinned upstream revision when absent, cache it and surface provisioning failures.
+2. Add patient-scoped inference routes. Validate units, timestamps and lookback eligibility. Return model version, evidence cutoff, horizon and unavailable reasons.
+3. Verify clean checkout provisioning, cached startup, patient isolation and parity with notebook predictions.
 
-**Target protocol:** TCN labels are observed CGM near +30/+60 minutes under a pre-agreed matching tolerance, never fabricated future interpolation. Weekly features use a closed past window; target is the following seven days' valid-slot TIR. Missing future targets are excluded with counts. Missing meal/insulin records need masks and a documented ambiguity policy. The coverage cutoffs and input-history length are research settings to freeze after the audit, not universal clinical constants.
+## Phase 12 - Longitudinal monitoring and replay
 
-**Actual gate:** hand-check window boundaries and features on fixtures; prove a future-value mutation does not change earlier features; prove patient partitions do not overlap; reload dataset artifacts reproducibly; compute baseline metrics from untouched partitions. Submit eligible and ineligible histories through HTTP and verify forecast metadata or a typed abstention reason. Compare API output with offline calculations.
+1. Connect ingestion and replay to the episode twin. Maintain personal reference bands, measured trends and persistence signals with source references.
+2. Record evidence cutoffs and model versions. Verify gaps, duplicate readings, late data and corrections.
+3. Route review candidates through approved policies and durable cases. Clinical alert validation remains open.
 
-**Exit:** defensible sample sizes, coverage/exclusion reports, split manifests, baseline results, and numerical model-promotion thresholds frozen before final test evaluation. Without enough eligible weeks, weekly training stays blocked rather than inventing targets.
-
-## Phase 11 — Train, evaluate, and serve the TCN
-
-**Implement:** optional PyTorch dependency, causal dilated temporal model with an adequate receptive field, masked/missingness-aware inputs, and separate 30/60-minute outputs. Use frozen preprocessing, training-only scaling, validation-based early stopping, seeds, artifact hashes, and a model card. Start with a small CPU prototype; choose accelerators only after profiling. Add calibrated intervals only if supported by a held-out calibration protocol; otherwise return no invented confidence percentage.
-
-**Actual gate:** verify causal behavior, input shape, no future leakage, deterministic inference on the pinned environment, and serialized artifact reload. Report MAE/RMSE in mg/dL by horizon, patient, coverage and glucose band, plus baseline differences and patient-level confidence intervals. Include clinically reviewed error analysis; low RMSE alone does not establish safe clinical use. Test insufficient/stale histories, missing optional channels, device changes, invalid artifacts, inference timeout, and concurrent requests through the forecast API.
-
-**Exit:** the pre-registered research gate passes against identical-window baselines, offline/API outputs agree within declared numeric tolerance, and p95 latency fits a recorded environment/load budget. If performance fails, keep the model unpromoted and return to experiments within this phase. No silent promotion to preserve the schedule. [TCN research](https://arxiv.org/abs/1803.01271) motivates the architecture, not assumed success.
-
-## Phase 12 — Train, evaluate, and serve weekly CatBoost
-
-**Implement:** past-week summaries, feature coverage, available demographics, and stable categorical delivery/device fields. Preserve an explicit unknown category and avoid treating unavailable characteristics as verified facts. Train regression for next-week observed TIR with a clear 0–1 internal and 0–100 display contract. Decide bounded-output transformation or clipping on validation data and document it. Save feature order, transforms, range version, target definition, split manifest, and model card.
-
-**Actual gate:** manually calculate target and coverage on a fixture; verify no next-week feature leakage, no overlapping subject split, missing/unseen category behavior, and training/serving parity. Compare percentage-point MAE/RMSE with last-valid-week TIR, report performance by patient/device/cohort and label coverage, and quantify uncertainty only with a tested method. Exercise a full two-week history, an incomplete target fixture for offline evaluation, no eligible input history, and out-of-distribution categories through the API.
-
-**Exit:** the frozen weekly research gate passes, outputs are bounded and distinguish observed from predicted TIR, and inference latency is measured. If only one cohort/device setting is supported, state that limit. [CatBoost documentation](https://catboost.ai/docs/en/concepts/faq) informs consistent categorical preprocessing.
+The redefined scope uses overnight glucose profiles. Short-horizon CGM and weekly CatBoost TIR belong to the earlier plan.
 
 ## Phase 13 — Evidence Investigator and Patient Follow-up Agent
 
@@ -323,35 +280,3 @@ authentication, consent, booking or model codes as implemented. Long operations 
 return 202 with a stable status resource and bounded retry/review states. Insufficient
 forecast evidence should return explicit abstention/unavailable reasons and coverage,
 not invented estimates or an ordinary missing-history 422.
-
-
-## Phase 10 exploration workspace (2026-12-02)
-
-- `machine-learning/01_data_exploration.ipynb`: read-only full-column Parquet audit,
-  raw Loop documentation/samples, subject overlap, sampled temporal/window diagnostics,
-  plots and proposed transformation policies. No normalized dataset, imputation, partition
-  assignment, training or forecast API is created by this work.
-- `machine-learning/explore_data.py`: streaming audit helpers with synthetic self-checks;
-  no optional Arrow Acero dependency. Main `.venv` only; nested research environment removed.
-- `machine-learning/02_model_choices.ipynb`: sourced TCN/CatBoost rationale and alternative
-  experiments (PatchTST, TFT, Chronos, TiDE and simpler baselines). No model downloaded/trained.
-- `machine-learning/run_notebooks.py`: executes and saves notebook outputs using the exact
-  main-environment interpreter. Install with `uv sync --locked --extra dev --extra research`.
-  Research dependencies are optional, recorded in `pyproject.toml`/`uv.lock`; pandas 2.x
-  avoids the native dependency rejected by Windows application control in pandas 3.x.
-- Whole-file membership audit: 132,811,004 training rows + 22,069,548 test rows; 1,912
-  distinct study/subject identities; 169 shared across supplied files (76 Loop). A new
-  patient-independent protocol is needed before fitting. The publisher protocol remains distinct.
-- Three selected Loop histories: 252,903 rows, median spacing 300 seconds, zero duplicate
-  timestamps/conflicting glucose timestamps in this sample. Longest glucose gaps approximately
-  381/118/144 hours. Sample contains 124 complete elapsed weekly blocks; an illustrative 80%
-  gate yields 117 passing blocks and 109 adjacent pairs. These are not whole-cohort estimates
-  or a frozen training policy. Raw/harmonized reconciliation and full temporal audit remain open.
-- Validation: final execution completed all 8 code cells without errors; 2 embedded plots
-  inspected; both notebook schemas valid; synthetic audit checks and Ruff pass.
-  Main environment compatibility check: 139 installed packages compatible. Phase 10 remains
-  IN_PROGRESS; next implement transformations only after resolving the recorded provenance gates.
-
-- Full-column findings: Loop CGM null fractions are 11.25% (supplied train) and 7.69%
-  (supplied test). Exactly four negative numeric observations were found, all HUPA-UCM
-  training bolus values (minimum -3); none were corrected. These remain provenance questions.
