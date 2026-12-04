@@ -37,6 +37,35 @@ class Patient(Base):
     )
 
 
+class Clinician(Base):
+    __tablename__ = "clinicians"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    external_ref: Mapped[str] = mapped_column(String(128), unique=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    timezone: Mapped[str] = mapped_column(String(80), default="UTC")
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ClinicianPatient(Base):
+    __tablename__ = "clinician_patients"
+
+    clinician_id: Mapped[UUID] = mapped_column(ForeignKey("clinicians.id"), primary_key=True)
+    patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id"), primary_key=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ClinicianChat(Base):
+    __tablename__ = "clinician_chats"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    clinician_id: Mapped[UUID] = mapped_column(ForeignKey("clinicians.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    patient_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    messages: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Episode(Base):
     __tablename__ = "episodes"
     __table_args__ = (

@@ -79,7 +79,8 @@ async def graph(db):
         async with db.sessions() as session:
             ids = []
             for table in Base.metadata.sorted_tables:
-                ids.extend(str(value) for value in await session.scalars(select(table.c.id)))
+                if "id" in table.c:
+                    ids.extend(str(value) for value in await session.scalars(select(table.c.id)))
         async with driver.session(database=settings.neo4j_database) as neo:
             await neo.run(
                 "MATCH (n) WHERE n.id IN $ids OR n.patient_id=$patient_id "
@@ -1233,15 +1234,12 @@ async def test_main_orchestrator_delegates_and_recovers_scoped_memory(db, monkey
     import json
     from uuid import UUID
 
-    import httpx
-    from fastapi import FastAPI
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from sqlalchemy.engine import make_url
 
-    from app.api.v1.assistant import router
     from app.clients.container import Clients
     from app.models.assistant import AssistantQuery
     from app.services.agents import orchestrator
@@ -1325,18 +1323,9 @@ async def test_main_orchestrator_delegates_and_recovers_scoped_memory(db, monkey
             clinician_ref="demo",
             question="Investigate the recorded reading and its context",
         )
-        app = FastAPI()
-        app.state.settings = get_settings()
-        app.state.clients = clients
-        app.include_router(router, prefix="/api/v1")
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            response = await client.post(
-                "/api/v1/assistant/query", json=request.model_dump(mode="json")
-            )
-            assert response.status_code == 200, response.text
-            first = response.json()
+        first = (await orchestrator.query_assistant(clients, "neo4j", request)).model_dump(
+            mode="json"
+        )
         assert first["status"] == "accepted"
         assert first["citations"] == [evidence]
     async with AsyncPostgresSaver.from_conn_string(dsn) as saver:

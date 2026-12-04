@@ -23,7 +23,7 @@ Phases 0–8, 10, and 12–15 are verified for the local demo. Phase 11 serving 
 | 6 | Graph projection and deterministic twin | VERIFIED | [Report](phase_reports/phase-06.md). Current aggregates and sampled evidence, not historical assessment reconstruction or treatment comparison. |
 | 7 | Durable cases, waits, recurring reminders | VERIFIED | [Report](phase_reports/phase-07.md). Explicit approved schedules activate automatically; delivery is simulated. No extraction job handler. |
 | 8 | Hybrid discovery, evidence packs, Q&A | VERIFIED | [Report](phase_reports/phase-08.md). Typed filters, decisions/metadata, four-query fictional relevance check, image HTTP flow and local recovery/restart checks pass. Small fixture only; no clinical or scale claim. |
-| 9 | Clinician search/dashboard | NEXT | Build the alert inbox, episode timeline, cited assistant and reminder status in the existing medical app. |
+| 9 | Clinician chat/dashboard | IN_PROGRESS | Authenticated chat API and shared data agent implemented and verified. Next, build the chat UI and evidence cards. |
 | 10 | Data preparation and model comparison | VERIFIED | Prepared cohorts, participant splits and matched offline comparisons. |
 | 11 | Model exports and FastAPI inference | IN_PROGRESS | Full API startup, separate worker and real inference verified in Phase 15. A fresh TimesFM download remains open. |
 | 12 | Longitudinal monitoring and replay | VERIFIED | Personal bands, trends, persistence signals, cutoffs/versions, late-data/corrections and policy-routed `evidence_review` cases verified on local PostgreSQL; clinical alert validation remains open. |
@@ -169,7 +169,9 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 
 ## Next implementation
 
-Resume Phase 9 with the clinician dashboard. Connect the existing alert, twin, case, assistant, and reminder APIs. Follow with Phase 16 clean-machine and deployment verification.
+Resume Phase 9 with the clinician chat UI. Connect the authenticated assistant,
+display its structured evidence cards, and restore saved chats. Follow with
+Phase 16 clean-machine and deployment verification.
 
 ## Carryover work outside Phase 8
 
@@ -181,7 +183,7 @@ Resume Phase 9 with the clinician dashboard. Connect the existing alert, twin, c
 ## Standing constraints and blockers
 
 - Keep Python/FastAPI, PostgreSQL, Neo4j, LangChain/LangGraph, and the two selected quantitative models. Keep application entry/configuration inside `app/`; reuse lifespan clients and the shared agent factory. Preserve typed API errors, request IDs, safe JSON logs and bounded metrics.
-- Localhost and fictional records only. Authentication/users/tenants/consent APIs were excluded by user direction. Revisit identity, clinician scope, consent and audit before real records or external clinical deployment. Supplied actor references are not authentication.
+- Localhost and fictional records only. Clinician chat now uses bearer credentials and explicit patient grants. Integration with the host application's identity, consent, and audit policies remains a deployment task.
 - Exact dataset release/provenance, harmonized units/missingness semantics, license manifest, full-cohort eligible weeks, cross-study participant overlap and promotion thresholds remain unresolved. Local datasets are now present in ignored `data/`; no trained model artifact exists. Do not guess unit conversions or accept access terms on the user's behalf.
 - Existing telehealth, device, notification, appointment and lab contracts/sandboxes have not been supplied. Simulated delivery does not prove a connector works. Clinical review/urgency rules and question/action templates need an owner.
 - Preserve measured/reported/approved/predicted facts, event vs arrival time, original offset/precision, correction history and evidence cutoffs. Missing evidence is unknown. Only clinician approval activates plans; booking changes need patient confirmation and must preserve the old booking until replacement is confirmed.
@@ -211,9 +213,28 @@ Git retains previous plans, provider choices and deleted snapshots.
 These are future implementation and acceptance requirements, not existing endpoints.
 All business routes use `/api/v1`; refine schemas before implementation.
 
-## Phase 9 — Clinician search and dynamic dashboard integration
+## Phase 9 — Clinician chat and dashboard integration
 
-**Goal:** let the clinician use Phase 8 discovery directly in the product UI: enter a natural-language or name/identifier search, inspect ranked patient/episode matches, choose an episode, and have the dashboard load its current twin, timeline, evidence brief, unresolved work, and forecast status.
+The backend now exposes authenticated chat, saved transcripts, source records,
+and on-demand forecast queueing. The main agent and scoped Investigator share a
+Data Agent with a live PostgreSQL schema, validated read queries and bounded
+episode graph reads. Clinical resources with expired grants are hidden from chat
+history. The legacy development endpoints are excluded in production mode.
+
+The integration checks use two fictional doctors with disjoint patient grants.
+They cover scoped SQL, unsafe query rejection, graph links intersected with SQL
+permissions, chat replay and revocation, and queued forecasts. The API was also
+tested against the actual forecast runtime, including denial of the resulting
+record to the other doctor.
+
+Live Gemini checks returned cited results for assigned patients, active episodes
+with measurement filters, patient text on a specified date, missing measurement
+counts, stored forecast history, and a delegated comparison of a reading with a
+prediction.
+
+**Goal:** let the clinician ask questions in one chat, discover authorized
+patients or episodes, read the cited timeline and forecasts, and reopen prior
+chats with their original evidence cards.
 
 **Implement:** first inspect whether a frontend exists and its integration contract. If none exists in this repository, add a small local clinician dashboard as a separate frontend module or record the required source/repository as a blocker rather than claiming API output is a dynamic dashboard. Add search state, candidate result cards with match rationale and timestamps, ambiguity selection, episode context panel, source-linked timeline/evidence view, loading/empty/error/stale-index states, and refresh after new events. Avoid presenting generated summaries as original source records. Keep the selected patient/episode visible so the clinician can verify context.
 
@@ -253,7 +274,12 @@ See the [Phase 14 report](phase_reports/phase-14.md) for the endpoint contract a
 
 ### Separate workstream - Main Orchestrator
 
-`POST /api/v1/assistant/query` accepts an episode ID, clinician reference, question, and optional session ID. Reuse the returned session ID for follow-ups. The agent uses episode-scoped read tools for simple lookups and passes a self-contained question to the Investigator for multi-source analysis. It checks returned citation IDs against tool evidence and records in the episode.
+`POST /api/v1/assistant/query` authenticates a clinician with a bearer token and
+accepts a question, optional episode, and optional session ID. Reuse the returned
+session ID for follow-ups. The main agent delegates structured queries to the
+Data Agent and deeper episode analysis to the Investigator. Both use the same
+clinician-scoped read layer. The API stores rendered evidence blocks and
+validates proposed citations against actual tool results.
 
 Integration tests exercised FastAPI, scripted model tool calls, rejected citations, and conversation memory across reopened PostgreSQL checkpointer connections. Phase 15 verified a live Gemini answer with citations. The clinician reference is a local demo field. Appointment and lab integrations depend on a real provider contract or sandbox.
 

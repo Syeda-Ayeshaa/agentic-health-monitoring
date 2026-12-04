@@ -35,3 +35,7 @@ router.include_router(workflow_episode_router)
 router.include_router(case_router)
 router.include_router(reminder_router)
 router.include_router(assistant_router)
+
+clinician_router = APIRouter(prefix="/api/v1")
+clinician_router.include_router(health_router)
+clinician_router.include_router(assistant_router)

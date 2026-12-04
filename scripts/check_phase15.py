@@ -1,12 +1,41 @@
 """Exercise the fictional Meera episode over HTTP with both workers running."""
 
 import argparse
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from secrets import token_urlsafe
+from uuid import UUID, uuid4
 
 import httpx
+
+from app.clients.postgres import create_postgres_engine, create_session_factory
+from app.core.asyncio_compat import configure_asyncio_policy
+from app.models.entities import Clinician, ClinicianPatient
+from app.services.clinician_access import token_digest
+from app.settings import get_settings
+
+
+async def demo_clinician(patient_id):
+    engine = create_postgres_engine(get_settings())
+    token = token_urlsafe(32)
+    sessions = create_session_factory(engine)
+    try:
+        async with sessions.begin() as session:
+            doctor_id = uuid4()
+            session.add(
+                Clinician(
+                    id=doctor_id,
+                    external_ref=f"phase15-{doctor_id}",
+                    token_hash=token_digest(token),
+                )
+            )
+            await session.flush()
+            session.add(ClinicianPatient(clinician_id=doctor_id, patient_id=UUID(patient_id)))
+    finally:
+        await engine.dispose()
+    return token
 
 
 def run(client, image):
@@ -152,16 +181,18 @@ def run(client, image):
     assistant = call(
         "POST",
         "/assistant/query",
+        headers={"Authorization": "Bearer " + asyncio.run(demo_clinician(patient["id"]))},
         json={
             "episode_id": episode,
-            "clinician_ref": "demo",
             "question": (
                 "Use the investigator to compare the recent steps with the earlier readings "
                 "and check the treatment start report. Cite the source for the latest step value."
             ),
         },
     )
-    assert assistant["status"] == "accepted" and assistant["citations"], "Assistant abstained"
+    assert assistant["status"] in ("answered", "partial") and assistant["citations"], (
+        "Assistant did not produce a cited answer"
+    )
     call(
         "POST",
         case + "/replies",
@@ -199,6 +230,7 @@ def run(client, image):
 
 
 if __name__ == "__main__":
+    configure_asyncio_policy()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, help="PNG containing only fictional prescription data")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000/api/v1")

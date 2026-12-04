@@ -16,6 +16,7 @@ dependencies = [
   "langgraph-checkpoint-postgres>=3.2,<4", "psycopg[binary]>=3.2,<4",
   "langchain-google-genai>=4,<5", "prometheus-client>=0.21,<1",
   "python-multipart>=0.0.20,<1", "PyMuPDF>=1.25,<2", "fastembed>=0.9,<1",
+  "sqlglot>=28,<31",
 ]
 
 [project.optional-dependencies]

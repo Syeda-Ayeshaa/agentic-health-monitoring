@@ -83,6 +83,39 @@ Phase 1 persists patients and episodes in PostgreSQL. Set `POSTGRES_ENABLED=true
 These endpoints have no authentication by user direction and are for localhost-only fictional
 development data. They are not suitable for real patient records or deployment.
 
+## Clinician chat API
+
+Apply `alembic upgrade head` before starting the API. The clinician migration
+requires permission to create the PostgreSQL reader role. Use the API with
+`ENVIRONMENT=production` for clinician traffic. This exposes the authenticated
+assistant and health routes and excludes the legacy development CRUD routes.
+
+Use the trusted administration CLI to issue a token and grant access to an
+already existing patient. The token is printed once and is stored only as a hash.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.manage_clinician create demo-doctor --timezone Asia/Kolkata
+.\.venv\Scripts\python.exe -m scripts.manage_clinician grant demo-doctor --patient PATIENT_UUID
+```
+
+Send `Authorization: Bearer <token>` to `POST /api/v1/assistant/query` with
+`{"question":"List my assigned patients"}`. Pass the returned `session_id` for
+follow-ups. `GET /api/v1/assistant/chats` lists chats and
+`GET /api/v1/assistant/chats/{session_id}` returns the displayed transcript.
+Use `GET /api/v1/assistant/records/{view}/{id}` for source records. A grant
+revoked since a chat used a cohort makes the affected transcript unavailable.
+
+Both assistant agents use the Data Agent's live PostgreSQL catalog and
+clinician-scoped views. Neo4j reads are bounded episode traversals and their
+node IDs are checked against PostgreSQL. Forecast history is available to both
+agents. An explicit authenticated
+`POST /api/v1/assistant/episodes/{episode_id}/forecasts/{signal}` queues a fresh
+run for the existing forecast worker. Keep the bearer token on the application
+server or a trusted client and use TLS outside loopback development.
+
+Run `python -m scripts.check_clinician_chat --base-url http://127.0.0.1:8000/api/v1`
+against a running clinician API to exercise live tools with fictional data.
+
 ## Logging and monitoring
 
 Application logs are JSON on stdout with UTC timestamps, severity, logger and
