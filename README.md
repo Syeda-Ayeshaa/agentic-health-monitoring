@@ -108,11 +108,38 @@ sum(rate(http_requests_total{status_code=~"5.."}[5m]))
 histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))
 ```
 
-These configurations assume native services on the same host. Prometheus,
-Grafana, persistent log storage (such as Loki), log shipping, dashboards, and
-Docker orchestration are **not running or provisioned yet**. Add them during the
-Docker stage, updating service hostnames then. Keep metrics on an internal network
-or behind access controls when deploying.
+The local Phase 15 monitoring stack includes Prometheus, Grafana, Loki, Alloy,
+and Alertmanager. The API remains on the host. Start the stack with
+`docker compose -p phase15-ops -f observability/local-compose.yml up -d`.
+Run the API on loopback port 8000 and write its JSON logs as UTF-8 to
+`var/phase15-logs/api.jsonl` for Alloy. Grafana provisions the Health service
+operations dashboard. Alertmanager forwards to a local test receiver on port
+9089. The separate `/metrics/queues` scrape reports due jobs and the age of the
+oldest due job. Keep both scrapes and the monitoring stack private.
+
+### Phase 15 acceptance
+
+Apply migrations and start the API, workflow worker, and forecast worker. Set
+the Gemini key and use synthetic data throughout. Run:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.check_phase15 path/to/fictional-prescription.png
+```
+
+Use a clearly fictional, legible PNG with one medication. The check saves
+fictional records and waits for a real reminder to become due. It checks report
+correction history, forecast provenance, case routing, a cited clinician
+answer, patient reply interpretation, clinician completion, and episode closure.
+The recorded live run used `LLM_MODEL=gemini-3.5-flash` and
+`LLM_REASONING_EFFORT=low` on the API and workflow worker.
+
+`FORECAST_MODEL_BUNDLE` selects a trusted local directory with a manifest and
+its model files. Restart the forecast worker to roll back to a previous bundle.
+Existing assessments retain their original model versions. The assessment
+`/outcome` subroute matches later same-series readings to an issued forecast,
+and `/twin/signals/{signal}/evaluation` reports bounded coverage and error by
+model version. Historical replays with targets already past at issue time are
+excluded from prospective error measurements.
 
 ## Errors and checks
 

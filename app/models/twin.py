@@ -75,6 +75,10 @@ class ForecastAssessment(BaseModel):
     status: Literal["ready", "partial", "insufficient_history", "unavailable"]
     computed_at: datetime
     evidence_cutoff: datetime | None = None
+    known_by: datetime | None = None
+    request_id: str | None = None
+    source: str | None = None
+    source_device: str | None = None
     horizon: str
     unit: str
     eligible_observations: int
@@ -91,4 +95,5 @@ class ForecastAssessment(BaseModel):
 class TwinSignalHistory(BaseModel):
     observations: list[TwinEvidence]
     assessments: list[ForecastAssessment]
+    coverage: dict[str, int] = {}
     pending: bool

@@ -134,7 +134,9 @@ class _FakeSession:
 
 @pytest.mark.asyncio
 async def test_maybe_route_review_case_policy_and_deduplication():
-    job = SimpleNamespace(id=uuid4(), episode_id=uuid4(), signal="heart_rate_summary")
+    job = SimpleNamespace(
+        id=uuid4(), episode_id=uuid4(), signal="heart_rate_summary", request_id=None
+    )
     no_departure = {
         "evidence_cutoff": "2024-01-10T08:00:00+00:00",
         "monitoring": {"observed_departure": [0], "predicted_continuation": [False]},
@@ -163,8 +165,7 @@ async def test_maybe_route_review_case_policy_and_deduplication():
     assert case_id is not None
     assert any(isinstance(item, WorkflowCase) for item in session.added)
     assert any(
-        isinstance(item, WorkflowJob) and item.job_type == "case.start"
-        for item in session.added
+        isinstance(item, WorkflowJob) and item.job_type == "case.start" for item in session.added
     )
     assert any(isinstance(item, GraphOutboxEvent) for item in session.added)
     assert any(isinstance(item, AuditEvent) for item in session.added)
@@ -246,9 +247,7 @@ async def test_phase12_end_to_end_monitoring_replay_corrections_and_case_routing
                 )
             ).json()
             episode = (
-                await client.post(
-                    "/api/v1/episodes", json={"patient_id": patient["id"]}
-                )
+                await client.post("/api/v1/episodes", json={"patient_id": patient["id"]})
             ).json()
             ep_id = episode["id"]
 

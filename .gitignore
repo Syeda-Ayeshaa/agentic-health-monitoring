@@ -8,6 +8,7 @@ __pycache__/
 logs/
 var/prescriptions/
 var/embeddings/
+var/phase15-logs/
 .coverage
 htmlcov/
 

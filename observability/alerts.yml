@@ -1,0 +1,13 @@
+groups:
+  - name: agentic-health
+    rules:
+      - alert: HealthQueueDelayed
+        expr: health_queue_oldest_due_seconds > 120
+        for: 2m
+        annotations:
+          summary: 'The {{ $labels.queue }} queue has overdue work'
+      - alert: HealthMetricsUnavailable
+        expr: up{job=~"agentic-health-api|agentic-health-queues"} == 0
+        for: 2m
+        annotations:
+          summary: 'An API or queue metrics target is unreachable'

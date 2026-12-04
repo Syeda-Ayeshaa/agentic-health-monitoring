@@ -116,7 +116,7 @@ async def create_case(
         _enqueue_job(
             session,
             "case.start",
-            {"case_id": str(case_id)},
+            {"case_id": str(case_id), "request_id": request_id},
             f"case.start:{case_id}",
         )
         _enqueue_graph_event(session, episode_id, "workflow_case.created", case_id)
@@ -191,7 +191,7 @@ async def create_case_reply(
         _enqueue_job(
             session,
             "case.resume",
-            {"case_id": str(case_id), "reply_id": str(reply.id)},
+            {"case_id": str(case_id), "reply_id": str(reply.id), "request_id": request_id},
             f"case.resume:{reply.id}",
         )
         _enqueue_graph_event(session, case.episode_id, "workflow_case.reply_received", reply.id)
@@ -744,9 +744,10 @@ async def process_one_workflow_job(
     job = await claim_workflow_job(sessions, worker_id)
     if job is None:
         return False
+    job_log = {"job_type": job["job_type"], "request_id": job["payload"].get("request_id")}
     logger.info(
         "Workflow job claimed",
-        extra={"job_id": str(job["id"]), "job_type": job["job_type"], "attempt": job["attempts"]},
+        extra=job_log,
     )
     heartbeat_stop = asyncio.Event()
 
@@ -784,7 +785,7 @@ async def process_one_workflow_job(
         await work_task
         if not await _complete_job(sessions, job):
             raise RuntimeError("Workflow job claim was lost before completion")
-        logger.info("Workflow job completed", extra={"job_type": job["job_type"]})
+        logger.info("Workflow job completed", extra=job_log)
     except Exception as exc:
         work_task.cancel()
         await asyncio.gather(work_task, return_exceptions=True)
@@ -810,25 +811,45 @@ async def run_worker(
     poll_seconds: float = 1.0,
     once: bool = False,
     embeddings=None,
+    clients: Any = None,
 ) -> None:
     worker_id = str(uuid4())
-    while True:
-        processed = await process_one_workflow_job(sessions, checkpointer, worker_id)
-        if driver is not None:
+
+    async def work():
+        while True:
+            processed = await process_one_workflow_job(
+                sessions, checkpointer, worker_id, clients, neo4j_database
+            )
+            if once:
+                return
+            if not processed:
+                await asyncio.sleep(poll_seconds)
+
+    async def project():
+        while driver is not None:
+            processed = 0
             try:
-                graph_result = await process_graph_outbox(
+                result = await process_graph_outbox(
                     sessions, driver, neo4j_database, graph_batch_size, embeddings
                 )
-                processed = processed or bool(graph_result["processed"])
+                processed = result["processed"]
             except Exception as exc:
                 logger.warning(
                     "Workflow worker graph projection failed",
                     extra={"error_code": type(exc).__name__},
                 )
-        if once:
-            return
-        if not processed:
-            await asyncio.sleep(poll_seconds)
+            if once:
+                return
+            if not processed:
+                await asyncio.sleep(poll_seconds)
+
+    if once:
+        await work()
+        await project()
+    else:
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(work())
+            tasks.create_task(project())
 
 
 async def get_case_evidence_view(

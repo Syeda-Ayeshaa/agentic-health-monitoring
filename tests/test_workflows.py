@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, time
 from zoneinfo import ZoneInfo
 
@@ -134,3 +135,29 @@ async def test_case_graph_persists_interrupt_and_resumes_from_patient_reply():
     completed = await graph.ainvoke(Command(resume=reply), config)
     assert completed["patient_reply"] == reply
     assert (await graph.aget_state(config)).next == ()
+
+
+@pytest.mark.asyncio
+async def test_worker_projects_while_case_job_waits_on_provider(monkeypatch):
+    from app.services import workflows
+
+    case_running = asyncio.Event()
+    projected = asyncio.Event()
+
+    async def case_job(*args):
+        case_running.set()
+        await asyncio.Future()
+
+    async def project(*args):
+        await case_running.wait()
+        projected.set()
+        return {"processed": 0}
+
+    monkeypatch.setattr(workflows, "process_one_workflow_job", case_job)
+    monkeypatch.setattr(workflows, "process_graph_outbox", project)
+    worker = asyncio.create_task(workflows.run_worker(None, None, driver=object()))
+    try:
+        await asyncio.wait_for(projected.wait(), timeout=2)
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)

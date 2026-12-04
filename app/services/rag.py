@@ -613,6 +613,22 @@ async def get_episode_evidence_pack(
         )
     )
     truncated = len(reports) > limit
+    start_ids = [str(row.id) for row in reports if row.report_type == "treatment_start"]
+    prior_id = PatientReport.details["supersedes_report_id"].astext
+    superseded = (
+        set(
+            await session.scalars(
+                select(prior_id).where(
+                    PatientReport.episode_id == episode_id,
+                    PatientReport.reported_at <= known_by,
+                    PatientReport.report_type == "treatment_start",
+                    prior_id.in_(start_ids),
+                )
+            )
+        )
+        if start_ids
+        else set()
+    )
     for report in reports[:limit]:
         sources.append(
             EvidenceSource(
@@ -624,6 +640,7 @@ async def get_episode_evidence_pack(
                     "report_type": report.report_type,
                     "original_text": report.original_text,
                     "details": report.details,
+                    "superseded": str(report.id) in superseded,
                     "time_precision": report.time_precision,
                     "happened_on": report.happened_on.isoformat() if report.happened_on else None,
                     "happened_offset_minutes": report.happened_offset_minutes,

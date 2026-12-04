@@ -10,7 +10,7 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 
 ## How much is done
 
-Phases 0-8, 10, and 12-14 are verified for the local demo. Phase 11 serving is implemented and verified through the forecast routes and real PostgreSQL; full application startup and cold download verification remain open.
+Phases 0–8, 10, and 12–15 are verified for the local demo. Phase 11 serving and full API startup are verified with the local model bundle. A fresh TimesFM download remains open.
 
 | Phase | Deliverable | Status | Evidence and remaining boundary |
 |---|---|---|---|
@@ -23,14 +23,14 @@ Phases 0-8, 10, and 12-14 are verified for the local demo. Phase 11 serving is i
 | 6 | Graph projection and deterministic twin | VERIFIED | [Report](phase_reports/phase-06.md). Current aggregates and sampled evidence, not historical assessment reconstruction or treatment comparison. |
 | 7 | Durable cases, waits, recurring reminders | VERIFIED | [Report](phase_reports/phase-07.md). Explicit approved schedules activate automatically; delivery is simulated. No extraction job handler. |
 | 8 | Hybrid discovery, evidence packs, Q&A | VERIFIED | [Report](phase_reports/phase-08.md). Typed filters, decisions/metadata, four-query fictional relevance check, image HTTP flow and local recovery/restart checks pass. Small fixture only; no clinical or scale claim. |
-| 9 | Clinician search/dashboard | NOT_STARTED | Deferred by user direction until backend data/ML work. No frontend source in this repository. |
+| 9 | Clinician search/dashboard | NEXT | Build the alert inbox, episode timeline, cited assistant and reminder status in the existing medical app. |
 | 10 | Data preparation and model comparison | VERIFIED | Prepared cohorts, participant splits and matched offline comparisons. |
-| 11 | Model exports and FastAPI inference | IN_PROGRESS | [Phase 11 report](phase_reports/phase-11.md). Real inference and HTTP routes verified. Full app startup and cold download verification remain open. |
+| 11 | Model exports and FastAPI inference | IN_PROGRESS | Full API startup, separate worker and real inference verified in Phase 15. A fresh TimesFM download remains open. |
 | 12 | Longitudinal monitoring and replay | VERIFIED | Personal bands, trends, persistence signals, cutoffs/versions, late-data/corrections and policy-routed `evidence_review` cases verified on local PostgreSQL; clinical alert validation remains open. |
 | 13 | Investigator and Patient Follow-up Agent | VERIFIED | Split read-only tools (RAG/PG/Graph/Twin/ML/Brief), inline `[uuid]` citation guards, `case_investigations` table (`c2d4e6f8a0b1`), `WorkflowCase` trigger/resume wiring, `investigate_episode` orchestrator tool wrapper, and `/cases/{id}/{investigations,evidence,questions,review-summary}` verified. Full suite **73/73 passed** (`RUN_INTEGRATION_TESTS=1`) and `scripts.check_llm` passed on `gemini-3.5-flash-lite`. |
 | 14 | Medication reminders, course review and episode closure | VERIFIED | [Phase 14 report](phase_reports/phase-14.md). Simulated reminders are available through an opt-in feed. Approved finite courses open clinician review cases. Episode and case completion are audited. |
-| 15 | Integrated acceptance and operations | NOT_STARTED | Full journey, model lifecycle, monitoring stack and load/recovery evidence pending. |
-| 16 | Docker and clean-machine verification | NOT_STARTED | No Dockerfile/Compose; packaging remains last. |
+| 15 | Integrated acceptance and operations | VERIFIED | Full fictional HTTP journey with live Gemini, separate workers and real model artifacts. Local monitoring, alert receiver, outage and restart checks passed. |
+| 16 | Docker and clean-machine verification | NOT_STARTED | Local monitoring Compose exists. API, workers, databases and independent setup verification follow the dashboard. |
 
 `VERIFIED` above preserves the limited historical acceptance claim; it does not assert
 that all original aspirations were implemented or that live services were retested today.
@@ -165,11 +165,11 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 - `app/services/forecast.py` connects ingestion and corrections to personal baseline/MAD bands, Kalman-style trends, `observed_departure`, `predicted_continuation`, `target_times`/`target_dates`, `evidence_cutoff`, and model versions.
 - `_maybe_route_review_case` routes departures to durable `evidence_review` `WorkflowCase` + `case.start` `WorkflowJob` only when an active `approved` `CarePlanVersion` exists, deduplicating open review cases per episode.
 - `ruff check app tests scripts` passed. `pytest` (with `RUN_INTEGRATION_TESTS=1`, `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, `DISABLE_SQLALCHEMY_CEXT=1`) passed **19/19** across `test_twin.py`, `test_twin_monitoring.py`, `test_observations.py`, `test_care_plans.py`, `test_phase8_filters.py`, and `test_rag.py`, including end-to-end PostgreSQL `cleanup_test_*` schema verification of replay, duplicate batches, late data, artifact corrections, and case routing.
-- Remaining boundary: live `replay_twin.py` + `run_forecast_worker` + Neo4j stack and full `create_app()` startup remain unverified on this host due to Windows Application Control blocking `_uuid_utils`.
+- Phase 15 verified live `replay_twin.py`, the separate forecast worker, Neo4j projection, and full app startup.
 
 ## Next implementation
 
-The separate Main Orchestrator is implemented. Run its live-provider evaluation during Phase 15 integrated acceptance, then proceed to Phase 16 clean-machine verification. Phase 9 remains deferred until backend work is complete.
+Resume Phase 9 with the clinician dashboard. Connect the existing alert, twin, case, assistant, and reminder APIs. Follow with Phase 16 clean-machine and deployment verification.
 
 ## Carryover work outside Phase 8
 
@@ -255,19 +255,23 @@ See the [Phase 14 report](phase_reports/phase-14.md) for the endpoint contract a
 
 `POST /api/v1/assistant/query` accepts an episode ID, clinician reference, question, and optional session ID. Reuse the returned session ID for follow-ups. The agent uses episode-scoped read tools for simple lookups and passes a self-contained question to the Investigator for multi-source analysis. It checks returned citation IDs against tool evidence and records in the episode.
 
-Integration tests exercised FastAPI, scripted model tool calls, rejected citations, and conversation memory across reopened PostgreSQL checkpointer connections. The clinician reference is a local demo field. Live Gemini evaluation for the new prompt remains part of Phase 15. Appointment and lab integrations depend on a real provider contract or sandbox.
+Integration tests exercised FastAPI, scripted model tool calls, rejected citations, and conversation memory across reopened PostgreSQL checkpointer connections. Phase 15 verified a live Gemini answer with citations. The clinician reference is a local demo field. Appointment and lab integrations depend on a real provider contract or sandbox.
 
 ## Phase 15 — Integrated episode acceptance and operational readiness
 
-**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model rollback/unavailable handling, observed forecast outcomes once horizons mature, drift/coverage reporting, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 16.
+**Implemented:** Forecast assessments and case summaries expose the source, model version, evidence cutoff, computation time and originating request ID. The worker can switch between trusted model bundles and reports unavailable model roles independently. The outcome route matches later eligible readings without rewriting the original assessment. The signal evaluation route reports bounded coverage, absolute error and mean bias by model version. Treatment start corrections preserve both reports and reflect what was known at the requested cutoff.
 
-**Planned APIs:** extend `GET /episodes/{id}/twin` and review summaries with forecast source/version/status; authorized model-registry and operations endpoints only. Do not expose research training to patient-facing callers.
+**Operations:** The local stack under `observability/` scrapes HTTP and queue metrics, provisions a Grafana dashboard, ships application JSON logs through Alloy to Loki, and routes test alerts to a loopback receiver. Audit records stay in PostgreSQL. Access and retention for deployed audit data require the host application's identity and retention policy.
 
-**Actual gate:** execute the entire fictional Meera scenario from uploaded prescription through clinician approval, observations, actual-start correction, available forecasts/monitoring, `evidence_review` case, investigation, patient reply, clinician decision, review-completion, and episode close. Repeat with late data, absent forecasts, model rollback, DB/graph/provider outage, worker crash, and stale approval. Confirm before/after chronology updates without rewriting old assessments.
+**Acceptance entry point:** `python -m scripts.check_phase15 path/to/fictional-prescription.png` makes real HTTP calls against the API and requires both workers, configured databases, a local model runtime, and Gemini. See the README for startup. The run checks extraction, clinician approval and stale approval, start correction, insufficient history, real TCN inference, late data, investigation, cited assistant output, patient reply, clinician review, reminder delivery, and closure.
 
-**Observability gate:** cause known errors/queue delays, see metric changes in Prometheus/Grafana, find a sanitized log in Loki through Alloy, and test an operational alert to a local/test receiver. Verify no patient text or identifiers in telemetry labels/logs; log failure must not block clinical record transactions. Load-test a declared hardware/data/concurrency profile and record latency, error rate and backlog recovery. Do not invent scale claims.
+**Measured locally:** On the 16 logical CPU Windows host, 120 loopback requests with eight concurrent clients across readiness, the fictional episode twin and step history completed with zero HTTP errors, 86.8 ms median and 233.3 ms p95. The stale approval incremented Prometheus's 409 count and reached Loki through Alloy with a request ID and route template. Grafana loaded the provisioned dashboard. These numbers cover local reads without model calls. Held-out Human Rhythms sleep and TOLIFE SpO₂ replays exercise the separate model worker. Clinician usefulness and clinical validation remain pending.
 
-**Exit:** complete HTTP/database/worker evidence, regression tests green, model results separated from workflow correctness, and clinician usefulness evaluation explicitly pending unless actually performed. No supervised clinical pilot is inferred from a software demonstration.
+**Live run:** The fictional episode reached closure using Gemini 3.5 Flash with low reasoning, PostgreSQL, Neo4j, Redis, a real TCN artifact and both standalone workers. The clinician assistant returned an accepted cited answer. The automated case investigation and reply interpretation ran against Gemini, and their citation guards rejected unsupported formatting in this run. The patient's original words remained available for the clinician's decision. The reminder appeared in the subscribed feed and disappeared after unsubscribe.
+
+**Recovery checks:** The local forecast runtime isolated a missing artifact, selected the previous bundle and restored the original version. Restarting the forecast worker cleared 12 due jobs within 26.6 seconds of the backlog check. A refused Neo4j connection left the SQL twin available. A refused PostgreSQL connection produced readiness 503 while liveness stayed 200. An earlier extraction failure with live Gemini returned a safe 503. Prometheus detected the stopped API and Alertmanager delivered the alert to the local receiver. Both scrape targets recovered after the API restarted.
+
+**Regression:** 77 tests passed with local integration tests enabled. Ruff and the migration head check passed.
 
 ## Phase 16 — Docker packaging and clean-machine verification
 

@@ -1353,3 +1353,54 @@ async def test_main_orchestrator_delegates_and_recovers_scoped_memory(db, monkey
         ).status == "abstained"
     assert history_lengths == [1, 2, 1, 1]
     assert delegated == [request.question, followup.question, followup.question]
+
+
+@pytest.mark.asyncio
+async def test_forecast_outcome_uses_mature_target_and_matching_series(db):
+    from app.models.entities import ForecastJob
+    from app.services.forecast_outcomes import forecast_outcome
+
+    now = datetime.now(UTC)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    job = ForecastJob(
+        episode_id=db.episode.id,
+        signal="steps",
+        result={
+            "computed_at": (start - timedelta(hours=2)).isoformat(),
+            "target_times": [start.isoformat()],
+            "horizon": "next_day",
+            "source": "verified",
+            "source_device": None,
+            "unit": "steps",
+            "forecasts": {"forecast": {"status": "ready", "values": [5000]}},
+        },
+    )
+    async with db.sessions.begin() as session:
+        actual = Observation(
+            id=uuid4(),
+            episode_id=db.episode.id,
+            patient_id=db.patient.id,
+            observed_at=start + timedelta(hours=12),
+            received_at=now,
+            observation_type="steps",
+            source="verified",
+            source_event_id="actual",
+            time_precision="exact",
+            unit="steps",
+            value=5200,
+        )
+        session.add(actual)
+        await session.flush()
+        assert await forecast_outcome(session, job, start) == {"status": "pending"}
+        result = await forecast_outcome(session, job, now)
+        assert result == {
+            "status": "observed",
+            "observed_values": [5200],
+            "observation_ids": [str(actual.id)],
+            "signed_error": 200,
+            "absolute_error": 200,
+        }
+        job.result["source"] = "another-source"
+        assert await forecast_outcome(session, job, now) == {"status": "missing"}
+        job.result["computed_at"] = start.isoformat()
+        assert await forecast_outcome(session, job, now) == {"status": "retrospective"}

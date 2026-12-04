@@ -544,6 +544,7 @@ class ForecastJob(Base):
         ForeignKey("episodes.id", ondelete="RESTRICT"), index=True
     )
     signal: Mapped[str] = mapped_column(String(32))
+    request_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     available_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

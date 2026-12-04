@@ -1,0 +1,25 @@
+{
+  "uid": "agentic-health-operations",
+  "title": "Health service operations",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1, "title": "Due jobs", "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "health-prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "health_queue_due_jobs", "legendFormat": "{{queue}}"}]
+    },
+    {
+      "id": 2, "title": "API errors per second", "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "health-prometheus"},
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum by (route) (rate(http_requests_total{status_code=~\"5..\"}[5m]))"}]
+    },
+    {
+      "id": 3, "title": "Application logs", "type": "logs",
+      "datasource": {"type": "loki", "uid": "health-loki"},
+      "gridPos": {"x": 0, "y": 8, "w": 24, "h": 10},
+      "targets": [{"refId": "A", "expr": "{app=\"agentic-health\"} | json"}]
+    }
+  ]
+}

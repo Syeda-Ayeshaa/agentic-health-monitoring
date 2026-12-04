@@ -36,6 +36,7 @@ async def main() -> None:
                 poll_seconds=args.poll_seconds,
                 once=args.once,
                 embeddings=clients.embeddings,
+                clients=clients,
             )
         finally:
             logging.getLogger(__name__).info("Workflow worker stopped")

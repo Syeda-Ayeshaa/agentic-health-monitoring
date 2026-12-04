@@ -3,10 +3,13 @@
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from uuid import UUID, uuid4
 
-from langchain_core.messages import AIMessage, ToolMessage
+from google.genai.errors import APIError
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -25,6 +28,8 @@ from app.services.agents.investigator import (
 from app.services.agents.prompts import ORCHESTRATOR_PROMPT, ORCHESTRATOR_PROMPT_VERSION
 from app.services.agents.tools import build_investigate_episode_tool, build_investigator_tools
 from app.services.episodes import get_episode
+
+logger = logging.getLogger(__name__)
 
 
 class Findings(BaseModel):
@@ -52,7 +57,10 @@ async def query_assistant(
     agent = create_project_agent(
         clients,
         tools=tools,
-        system_prompt=ORCHESTRATOR_PROMPT,
+        system_prompt=(
+            f"{ORCHESTRATOR_PROMPT}\nReturn only JSON matching "
+            f"{json.dumps(Findings.model_json_schema())}"
+        ),
         checkpointer=clients.checkpointer,
     )
     answer = AssistantAnswer(
@@ -84,27 +92,56 @@ async def query_assistant(
                     },
                     {"configurable": {"thread_id": thread_id}, "recursion_limit": 12},
                 )
-        except (GraphRecursionError, TimeoutError):
+        except (GraphRecursionError, TimeoutError) as exc:
+            logger.warning("Assistant stopped", extra={"outcome": type(exc).__name__})
             return answer
+        except (APIError, ChatGoogleGenerativeAIError) as exc:
+            raise AppError(
+                ErrorCode.PROVIDER_UNAVAILABLE, "Assistant provider is unavailable.", 503
+            ) from exc
         last = result["messages"][-1]
         if not isinstance(last, AIMessage) or last.tool_calls:
             return answer
         try:
             findings = Findings.model_validate(_extract_json(last.text)).findings
         except ValueError:
-            return answer
+            findings = []
         authorized, _ = await authorized_episode_evidence_ids(
             session, clients.neo4j, neo4j_database, data.episode_id
         )
         # Require citations to appear in returned evidence as well as the episode's allowlist.
-        tool_evidence = " ".join(m.text for m in result["messages"] if isinstance(m, ToolMessage))
+        tool_messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+        tool_evidence = " ".join(m.text for m in tool_messages)
         returned_ids = set(
             re.findall(
                 r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
                 tool_evidence,
             )
         )
-        status, ids, _ = validate_cited_findings(findings, authorized & returned_ids)
+        allowed = authorized & returned_ids
+        findings = [
+            finding
+            for finding in findings
+            if validate_cited_findings([finding], allowed)[0] == "accepted"
+        ]
+        status, ids, _ = validate_cited_findings(findings, allowed)
+        if status != "accepted":
+            for message in reversed(result["messages"]):
+                if isinstance(message, HumanMessage):
+                    break
+                if not isinstance(message, ToolMessage) or message.name != "investigate_episode":
+                    continue
+                try:
+                    delegated = _extract_json(message.text)
+                    if delegated.get("guard_status") != "accepted":
+                        continue
+                    findings = Findings.model_validate(delegated["output"]).findings
+                except (KeyError, ValueError):
+                    continue
+                status, ids, _ = validate_cited_findings(findings, allowed)
+                if status == "accepted":
+                    break
+        logger.info("Assistant evidence validation completed", extra={"outcome": status})
         if status == "accepted":
             return answer.model_copy(
                 update={

@@ -1,4 +1,6 @@
+from collections import Counter
 from datetime import datetime
+from statistics import mean
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -10,6 +12,7 @@ from app.core.errors import AppError, ErrorCode
 from app.models.entities import Episode, ForecastJob, Observation
 from app.models.twin import EpisodeTwinResponse, ForecastAssessment, TwinSignalHistory
 from app.services.forecast import SIGNALS
+from app.services.forecast_outcomes import forecast_outcome
 from app.services.graph_projection import get_twin
 
 router = APIRouter(prefix="/episodes", tags=["Digital twin"])
@@ -56,6 +59,20 @@ async def read_forecast_assessment(
     assessment_id: UUID,
     session: AsyncSession = Depends(get_postgres_session),
 ) -> ForecastAssessment:
+    return assessment(await get_completed_assessment(session, episode_id, assessment_id))
+
+
+@router.get("/{episode_id}/twin/assessments/{assessment_id}/outcome")
+async def read_forecast_outcome(
+    episode_id: UUID,
+    assessment_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+):
+    row = await get_completed_assessment(session, episode_id, assessment_id)
+    return await forecast_outcome(session, row)
+
+
+async def get_completed_assessment(session, episode_id, assessment_id):
     row = await session.scalar(
         select(ForecastJob).where(
             ForecastJob.id == assessment_id,
@@ -65,7 +82,55 @@ async def read_forecast_assessment(
     )
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "Forecast assessment not found.", 404)
-    return assessment(row)
+    return row
+
+
+@router.get("/{episode_id}/twin/signals/{signal}/evaluation")
+async def read_signal_evaluation(
+    episode_id: UUID,
+    signal: str,
+    limit: int = Query(10, ge=1, le=25),
+    session: AsyncSession = Depends(get_postgres_session),
+):
+    if signal not in SIGNALS or await session.get(Episode, episode_id) is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Episode or signal not found.", 404)
+    jobs = await session.scalars(
+        select(ForecastJob)
+        .where(
+            ForecastJob.episode_id == episode_id,
+            ForecastJob.signal == signal,
+            ForecastJob.result.is_not(None),
+        )
+        .order_by(ForecastJob.created_at.desc(), ForecastJob.id.desc())
+        .limit(limit)
+    )
+    coverage = Counter()
+    scores = {}
+    seen = set()
+    for job in jobs:
+        outcome = await forecast_outcome(session, job)
+        coverage[outcome["status"]] += 1
+        if outcome["status"] != "observed":
+            continue
+        forecast = job.result["forecasts"]["forecast"]
+        version = (forecast["model"], forecast["version"])
+        key = (version, tuple(outcome["observation_ids"]))
+        if key not in seen:
+            seen.add(key)
+            scores.setdefault(version, []).append(outcome)
+    return {
+        "coverage": dict(coverage),
+        "models": [
+            {
+                "model": model,
+                "version": version,
+                "outcomes": len(items),
+                "mean_absolute_error": mean(item["absolute_error"] for item in items),
+                "mean_signed_error": mean(item["signed_error"] for item in items),
+            }
+            for (model, version), items in scores.items()
+        ],
+    }
 
 
 @router.get("/{episode_id}/twin/signals/{signal}", response_model=TwinSignalHistory)
@@ -108,8 +173,10 @@ async def read_twin_signal(
             )
         )
     )
-    results = await session.scalars(
-        completed.order_by(ForecastJob.created_at.desc(), ForecastJob.id.desc()).limit(limit)
+    results = list(
+        await session.scalars(
+            completed.order_by(ForecastJob.created_at.desc(), ForecastJob.id.desc()).limit(limit)
+        )
     )
     pending = await session.scalar(
         jobs.with_only_columns(ForecastJob.id).where(ForecastJob.result.is_(None)).limit(1)
@@ -132,4 +199,8 @@ async def read_twin_signal(
             for row in reversed(observed)
         ],
         assessments=[assessment(row) for row in results],
+        coverage={
+            status: sum(row.result["status"] == status for row in results)
+            for status in ("ready", "partial", "unavailable", "insufficient_history")
+        },
     )

@@ -266,6 +266,7 @@ async def investigate_case(
         episode_id,
         question,
         case_id=case_id,
+        scoped=True,
         runner_override=runner_override,
     )
     row = CaseInvestigation(
@@ -352,6 +353,7 @@ async def interpret_case_reply(
                 REPLY_INTERPRETER_PROMPT,
                 user_prompt,
                 ReplyInterpretation,
+                scoped_episode_id=episode_id,
             )
             parsed = ReplyInterpretation.model_validate(parsed_model)
         guard_status, cited_ids, guard_reasons = validate_cited_findings(

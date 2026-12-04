@@ -1,0 +1,7 @@
+route:
+  receiver: local-test
+  group_wait: 5s
+receivers:
+  - name: local-test
+    webhook_configs:
+      - url: http://host.docker.internal:9089/alerts

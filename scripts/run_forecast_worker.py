@@ -7,6 +7,7 @@ import subprocess
 
 from app.clients.postgres import create_postgres_engine, create_session_factory
 from app.core.asyncio_compat import configure_asyncio_policy
+from app.core.logging import configure_logging
 from app.services.forecast import process_one
 from app.settings import get_settings
 
@@ -56,6 +57,7 @@ async def main():
     )
     args = parser.parse_args()
     settings = get_settings()
+    configure_logging(settings.log_level)
     if not settings.postgres_enabled:
         raise SystemExit("Enable POSTGRES_ENABLED")
     if args.model_python:

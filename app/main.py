@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from prometheus_client import CollectorRegistry, make_asgi_app
 
+from app.api.queue_metrics import queue_metrics
 from app.api.v1.router import router
 from app.clients.container import managed_clients
 from app.core.errors import register_exception_handlers
@@ -41,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(ObservabilityMiddleware, registry=registry)
     register_exception_handlers(app)
     app.include_router(router)
+    app.add_api_route("/metrics/queues", queue_metrics, include_in_schema=False)
     app.mount("/metrics", make_asgi_app(registry=registry))
     return app
 

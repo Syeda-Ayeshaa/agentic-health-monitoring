@@ -137,7 +137,7 @@ async def ingest_observation_batch(
             )
         )
         if created_count:
-            queue_forecasts(session, episode_id, signals)
+            queue_forecasts(session, episode_id, signals, request_id)
             session.add(
                 GraphOutboxEvent(
                     aggregate_type="episode",
@@ -189,12 +189,35 @@ async def create_patient_report(
             raise AppError(ErrorCode.NOT_FOUND, "Episode not found.", 404)
         if episode.status != "open":
             raise AppError(ErrorCode.RESOURCE_CONFLICT, "Episode is closed.", 409)
+        details = dict(report.details)
+        if prior_id := report.supersedes_report_id:
+            prior = await session.get(PatientReport, prior_id)
+            if (
+                prior is None
+                or prior.episode_id != episode_id
+                or prior.report_type != "treatment_start"
+            ):
+                raise AppError(ErrorCode.NOT_FOUND, "Treatment start report not found.", 404)
+            replaced = await session.scalar(
+                select(PatientReport.id)
+                .where(
+                    PatientReport.episode_id == episode_id,
+                    PatientReport.report_type == "treatment_start",
+                    PatientReport.details["supersedes_report_id"].astext == str(prior_id),
+                )
+                .limit(1)
+            )
+            if replaced:
+                raise AppError(
+                    ErrorCode.RESOURCE_CONFLICT, "Treatment start already corrected.", 409
+                )
+            details["supersedes_report_id"] = str(prior_id)
         row = PatientReport(
             patient_id=episode.patient_id,
             episode_id=episode_id,
             report_type=report.report_type,
             original_text=report.original_text,
-            details=report.details,
+            details=details,
             happened_at=report.happened_at,
             happened_offset_minutes=(
                 int(report.happened_at.utcoffset().total_seconds() / 60)
@@ -428,7 +451,7 @@ async def correct_observation(
             request_id=request_id,
         )
         session.add(history)
-        queue_forecasts(session, row.episode_id, {row.observation_type})
+        queue_forecasts(session, row.episode_id, {row.observation_type}, request_id)
         await session.flush()
         session.add(
             AuditEvent(

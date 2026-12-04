@@ -1,5 +1,7 @@
 import base64
 import hashlib
+import json
+import logging
 import mimetypes
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -27,6 +29,7 @@ from app.services.episodes import require_open_episode
 from app.settings import Settings
 
 ALLOWED_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
+logger = logging.getLogger(__name__)
 
 
 def _image_part(data: bytes, media_type: str) -> dict:
@@ -74,9 +77,9 @@ async def _extract(llm: ChatGoogleGenerativeAI, data: bytes, media_type: str, se
                 "role": "system",
                 "content": (
                     PRESCRIPTION_EXTRACTION_PROMPT
-                    + " Return only one JSON object with keys title, medications, "
-                    "monitoring_instructions, follow_up_instructions, unresolved_fields. "
-                    "Use null for missing scalar values and arrays for list fields."
+                    + " Return one JSON object matching this schema. Use page 1 for a "
+                    "single image. Use null for missing scalars and arrays for list fields. "
+                    + json.dumps(PrescriptionExtraction.model_json_schema())
                 ),
             },
             {"role": "user", "content": content},
@@ -213,6 +216,7 @@ async def ingest_prescription(
     except AppError:
         raise
     except Exception as exc:
+        logger.warning("Prescription extraction failed", extra={"outcome": type(exc).__name__})
         raise AppError(
             ErrorCode.PROVIDER_UNAVAILABLE, "Prescription extraction failed; retry later.", 503
         ) from exc
