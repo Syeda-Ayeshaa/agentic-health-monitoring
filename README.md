@@ -85,6 +85,26 @@ development data. They are not suitable for real patient records or deployment.
 
 ## Clinician chat API
 
+### Run only the API in Docker
+
+Copy your local `.env` to `.env.docker` and keep the database credentials and
+ports. On Docker Desktop, replace `localhost` with `host.docker.internal` in
+`POSTGRES_URL`, `NEO4J_URI`, and `REDIS_URL` when those services run on the host.
+Use `API_ENV_FILE` to point to a different runtime environment file.
+
+```powershell
+docker compose -p ahm-api up -d --build --wait
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/ready
+```
+
+Compose starts just the API and keeps its local files in a named volume.
+Apply migrations to the existing PostgreSQL database before starting the API.
+For an explicit migration using the API image, run
+`docker compose -p ahm-api run --rm api alembic upgrade head`.
+Set `API_PORT` to use a different host port. The workers run separately.
+
+### Authenticate and use the clinician API
+
 Apply `alembic upgrade head` before starting the API. The clinician migration
 requires permission to create the PostgreSQL reader role. Use the API with
 `ENVIRONMENT=production` for clinician traffic. This exposes the authenticated

@@ -30,7 +30,7 @@ Phases 0–8, 10, and 12–15 are verified for the local demo. Phase 11 serving 
 | 13 | Investigator and Patient Follow-up Agent | VERIFIED | Split read-only tools (RAG/PG/Graph/Twin/ML/Brief), inline `[uuid]` citation guards, `case_investigations` table (`c2d4e6f8a0b1`), `WorkflowCase` trigger/resume wiring, `investigate_episode` orchestrator tool wrapper, and `/cases/{id}/{investigations,evidence,questions,review-summary}` verified. Full suite **73/73 passed** (`RUN_INTEGRATION_TESTS=1`) and `scripts.check_llm` passed on `gemini-3.5-flash-lite`. |
 | 14 | Medication reminders, course review and episode closure | VERIFIED | [Phase 14 report](phase_reports/phase-14.md). Simulated reminders are available through an opt-in feed. Approved finite courses open clinician review cases. Episode and case completion are audited. |
 | 15 | Integrated acceptance and operations | VERIFIED | Full fictional HTTP journey with live Gemini, separate workers and real model artifacts. Local monitoring, alert receiver, outage and restart checks passed. |
-| 16 | Docker and clean-machine verification | NOT_STARTED | Local monitoring Compose exists. API, workers, databases and independent setup verification follow the dashboard. |
+| 16 | Docker and clean-machine verification | IN_PROGRESS | The API-only image and Compose service work with existing databases. Workers and a full clean setup remain separate. |
 
 `VERIFIED` above preserves the limited historical acceptance claim; it does not assert
 that all original aspirations were implemented or that live services were retested today.
@@ -300,6 +300,11 @@ Integration tests exercised FastAPI, scripted model tool calls, rejected citatio
 **Regression:** 77 tests passed with local integration tests enabled. Ruff and the migration head check passed.
 
 ## Phase 16 — Docker packaging and clean-machine verification
+
+The API-only Compose service was built and run on Docker Desktop against the
+existing PostgreSQL, Neo4j, and Redis services. Liveness, readiness, OpenAPI,
+metrics, an authenticated record read, and cross-doctor denial passed over HTTP.
+The API is published on loopback port 8000.
 
 **Implement last:** pinned, non-root API/worker images; Compose profiles for PostgreSQL, Neo4j, API, worker/scheduler, Prometheus, Grafana, Loki, and Alloy; migrations as a controlled one-shot step; named volumes, private service networks, health checks, restart behavior, secrets injection, backup/restore and startup/shutdown instructions. Optional CPU inference/training profiles keep heavy research dependencies separate. Add an artifact store service only if the chosen adapter needs one. Use compatible explicitly selected service versions, not floating `latest` tags.
 
