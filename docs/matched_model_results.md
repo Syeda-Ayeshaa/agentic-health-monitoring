@@ -95,3 +95,7 @@ Human Rhythms supplied training and validation data. BarKA-MS supplied held-out 
              TCN 1945      44 1982.079     0.980
 StateTransformer 1945      44 1980.968     0.978
 ~~~
+## Selection before TimesFM adaptation
+
+The six-signal benchmark selected the TCN for sleep, steps and glucose point forecasts, the compact state-space Transformer for respiratory rate, the local-level Kalman filter for SpO2 and persistence as the resting-HR forecast reference. Frozen TimesFM was the validation persistence candidate for sleep and SpO2. BarKA-MS steps favored Kalman on external replay. Personal monitoring and point forecasts have separate objectives.
+Before fine-tuning we selected the TCN for sleep, steps and glucose forecasts, the hybrid state-space Transformer for breathing rate, and a Kalman model for SpO2. Latest HR was the point reference alongside personal state monitoring. Frozen TimesFM was the sleep persistence candidate. Kalman performed best for external rehabilitation steps.
