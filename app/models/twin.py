@@ -58,6 +58,17 @@ class ForecastOutput(BaseModel):
     reason: str | None = None
 
 
+class PersonalMonitoring(BaseModel):
+    center: list[float]
+    lower: list[float]
+    upper: list[float]
+    trend: list[float]
+    observed_departure: list[Literal[-1, 0, 1]]
+    prior_pair: list[Literal[-1, 0, 1]]
+    predicted_continuation: list[bool] | None = None
+    baseline_observation_ids: list[UUID]
+
+
 class ForecastAssessment(BaseModel):
     id: UUID
     signal: str
@@ -70,6 +81,10 @@ class ForecastAssessment(BaseModel):
     observation_ids: list[UUID] = []
     input_values: list[list[float]] = []
     forecasts: dict[str, ForecastOutput]
+    monitoring: PersonalMonitoring | None = None
+    target_times: list[datetime | None] | None = None
+    target_dates: list[date] | None = None
+    review_case_id: UUID | None = None
     reason: str | None = None
 
 

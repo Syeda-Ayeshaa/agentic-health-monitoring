@@ -26,7 +26,7 @@ Phases 0-8 are verified for the local demo. Phase 10 research is verified. Phase
 | 9 | Clinician search/dashboard | NOT_STARTED | Deferred by user direction until backend data/ML work. No frontend source in this repository. |
 | 10 | Data preparation and model comparison | VERIFIED | Prepared cohorts, participant splits and matched offline comparisons. |
 | 11 | Model exports and FastAPI inference | IN_PROGRESS | [Phase 11 report](phase_reports/phase-11.md). Real inference and HTTP routes verified. Full app startup and cold download verification remain open. |
-| 12 | Longitudinal monitoring and replay | NOT_STARTED | Connect personal reference bands and forecasts to the episode twin. |
+| 12 | Longitudinal monitoring and replay | VERIFIED | Personal bands, trends, persistence signals, cutoffs/versions, late-data/corrections and policy-routed `evidence_review` cases verified on local PostgreSQL; clinical alert validation remains open. |
 | 13 | Investigator and Patient Follow-up Agent | NOT_STARTED | Factory and a wait graph exist; these clinical reasoning roles do not. |
 | 14 | Coordination and appointment recovery | NOT_STARTED | No booking/lab connector or coordination agent; contracts missing. |
 | 15 | Integrated acceptance and operations | NOT_STARTED | Full journey, model lifecycle, monitoring stack and load/recovery evidence pending. |
@@ -162,7 +162,7 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 
 ## Next implementation
 
-Finish Phase 11 serving, then Phase 12 monitoring and replay and Phases 13-16. Phase 9 remains deferred during backend work.
+Finish Phase 11 remaining startup/cold-download gates as needed, then proceed to Phase 13 (Evidence Investigator and Patient Follow-up Agent) and Phases 14-16. Phase 9 remains deferred during backend work.
 
 ## Carryover work outside Phase 8
 

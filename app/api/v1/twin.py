@@ -86,7 +86,10 @@ async def read_twin_signal(
             ErrorCode.VALIDATION_ERROR, "Use an ordered range with timezone offsets.", 422
         )
     observations = select(Observation).where(
-        Observation.episode_id == episode_id, Observation.observation_type == signal
+        Observation.episode_id == episode_id,
+        Observation.observation_type.in_(
+            ["glucose", "glucose_hourly"] if signal == "glucose_hourly" else [signal]
+        ),
     )
     jobs = select(ForecastJob).where(
         ForecastJob.episode_id == episode_id, ForecastJob.signal == signal
