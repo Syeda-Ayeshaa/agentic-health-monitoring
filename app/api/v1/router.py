@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.v1.assistant import router as assistant_router
 from app.api.v1.care_plans import care_plan_router
 from app.api.v1.care_plans import episode_router as care_plans_episode_router
 from app.api.v1.episodes import router as episodes_router
@@ -33,3 +34,4 @@ router.include_router(rag_episode_router)
 router.include_router(workflow_episode_router)
 router.include_router(case_router)
 router.include_router(reminder_router)
+router.include_router(assistant_router)

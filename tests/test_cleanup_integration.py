@@ -1226,3 +1226,130 @@ async def test_phase14_medication_subscription_course_review_and_closure(db, mon
             )
             == 0
         )
+
+
+@pytest.mark.asyncio
+async def test_main_orchestrator_delegates_and_recovers_scoped_memory(db, monkeypatch):
+    import json
+    from uuid import UUID
+
+    import httpx
+    from fastapi import FastAPI
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from sqlalchemy.engine import make_url
+
+    from app.api.v1.assistant import router
+    from app.clients.container import Clients
+    from app.models.assistant import AssistantQuery
+    from app.services.agents import orchestrator
+    from app.services.observations import ingest_observation_batch
+
+    async with db.sessions() as session:
+        result = await ingest_observation_batch(session, db.episode.id, batch(), str(uuid4()))
+    evidence = str(result["observations"][0].id)
+    delegated = []
+    history_lengths = []
+
+    async def investigate(_sessions, _clients, _database, episode_id, question, *, scoped):
+        assert scoped and episode_id == db.episode.id
+        delegated.append(question)
+        return {
+            "guard_status": "accepted",
+            "output": {
+                "findings": [
+                    {"statement": f"A reading was recorded [{evidence}].", "citations": [evidence]}
+                ]
+            },
+        }
+
+    class ScriptedModel(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "scripted"
+
+        def bind_tools(self, tools, **kwargs):
+            assert "search_cohort_rag" not in {tool.name for tool in tools}
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            if isinstance(messages[-1], HumanMessage):
+                question = json.loads(messages[-1].content)["question"]
+                history_lengths.append(sum(isinstance(m, HumanMessage) for m in messages))
+                if question == "Unsupported claim":
+                    ungrounded = str(uuid4())
+                    return ChatResult(
+                        generations=[
+                            ChatGeneration(
+                                message=AIMessage(
+                                    content=json.dumps(
+                                        {
+                                            "findings": [
+                                                {
+                                                    "statement": f"Unsupported [{ungrounded}]",
+                                                    "citations": [ungrounded],
+                                                }
+                                            ]
+                                        }
+                                    ),
+                                )
+                            )
+                        ]
+                    )
+                message = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "investigate_episode",
+                            "args": {"question": question},
+                            "id": str(uuid4()),
+                        }
+                    ],
+                )
+            else:
+                assert isinstance(messages[-1], ToolMessage)
+                response = json.loads(messages[-1].content)
+                message = AIMessage(content=json.dumps(response["output"]))
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
+    monkeypatch.setattr(orchestrator, "investigate_episode", investigate)
+    url = make_url(get_settings().postgres_url.get_secret_value()).set(drivername="postgresql")
+    dsn = url.render_as_string(hide_password=False)
+    async with AsyncPostgresSaver.from_conn_string(dsn) as saver:
+        await saver.setup()
+        clients = Clients(sessions=db.sessions, llm=ScriptedModel(), checkpointer=saver)
+        request = AssistantQuery(
+            episode_id=db.episode.id,
+            clinician_ref="demo",
+            question="Investigate the recorded reading and its context",
+        )
+        app = FastAPI()
+        app.state.settings = get_settings()
+        app.state.clients = clients
+        app.include_router(router, prefix="/api/v1")
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/assistant/query", json=request.model_dump(mode="json")
+            )
+            assert response.status_code == 200, response.text
+            first = response.json()
+        assert first["status"] == "accepted"
+        assert first["citations"] == [evidence]
+    async with AsyncPostgresSaver.from_conn_string(dsn) as saver:
+        clients = Clients(sessions=db.sessions, llm=ScriptedModel(), checkpointer=saver)
+        followup = request.model_copy(
+            update={"session_id": UUID(first["session_id"]), "question": "What changed?"}
+        )
+        assert (await orchestrator.query_assistant(clients, "neo4j", followup)).status == "accepted"
+        separate = followup.model_copy(update={"clinician_ref": "another-demo"})
+        assert (await orchestrator.query_assistant(clients, "neo4j", separate)).status == "accepted"
+        unsupported = request.model_copy(update={"question": "Unsupported claim"})
+        assert (
+            await orchestrator.query_assistant(clients, "neo4j", unsupported)
+        ).status == "abstained"
+    assert history_lengths == [1, 2, 1, 1]
+    assert delegated == [request.question, followup.question, followup.question]

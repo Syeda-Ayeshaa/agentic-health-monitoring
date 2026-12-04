@@ -1,4 +1,4 @@
-"""Split read-only tools for the Episode Evidence Investigator and future Orchestrator."""
+"""Split read-only tools for the Episode Evidence Investigator and Main Orchestrator."""
 
 from __future__ import annotations
 
@@ -167,6 +167,8 @@ def build_investigator_tools(
     sessions: async_sessionmaker[AsyncSession],
     clients: Any,
     neo4j_database: str,
+    *,
+    scoped_episode_id: UUID | None = None,
 ) -> list[Any]:
     """Return the six split read-only LangChain tools for the Investigator."""
     from langchain_core.tools import tool
@@ -185,6 +187,8 @@ def build_investigator_tools(
         episode_id: str, as_of: str | None = None, known_by: str | None = None
     ) -> str:
         """Fetch time-filtered SQL evidence (plans, observations, reports) for an episode."""
+        if scoped_episode_id is not None and episode_id != str(scoped_episode_id):
+            return '{"status":"unavailable","reason":"episode_out_of_scope"}'
         return await tool_get_episode_evidence(
             sessions, clients, neo4j_database, episode_id, as_of, known_by
         )
@@ -192,6 +196,8 @@ def build_investigator_tools(
     @tool
     async def ask_episode_evidence(episode_id: str, question: str) -> str:
         """Ask a targeted question over one episode's eligible SQL evidence with citations."""
+        if scoped_episode_id is not None and episode_id != str(scoped_episode_id):
+            return '{"status":"unavailable","reason":"episode_out_of_scope"}'
         return await tool_ask_episode_evidence(
             sessions, clients, neo4j_database, episode_id, question
         )
@@ -199,11 +205,15 @@ def build_investigator_tools(
     @tool
     async def get_episode_graph_context(episode_id: str) -> str:
         """Inspect Neo4j graph relationships (plans, cases, replies, decisions) for an episode."""
+        if scoped_episode_id is not None and episode_id != str(scoped_episode_id):
+            return '{"status":"unavailable","reason":"episode_out_of_scope"}'
         return await tool_get_episode_graph_context(clients, neo4j_database, episode_id)
 
     @tool
     async def get_episode_twin_and_forecasts(episode_id: str) -> str:
         """Read the episode digital twin, personal monitoring bands, and ML forecast results."""
+        if scoped_episode_id is not None and episode_id != str(scoped_episode_id):
+            return '{"status":"unavailable","reason":"episode_out_of_scope"}'
         return await tool_get_episode_twin_and_forecasts(
             sessions, clients, neo4j_database, episode_id
         )
@@ -211,10 +221,11 @@ def build_investigator_tools(
     @tool
     async def get_episode_brief(episode_id: str) -> str:
         """Read the structured pre-visit brief for an episode."""
+        if scoped_episode_id is not None and episode_id != str(scoped_episode_id):
+            return '{"status":"unavailable","reason":"episode_out_of_scope"}'
         return await tool_get_episode_brief(sessions, clients, neo4j_database, episode_id)
 
-    return [
-        search_cohort_rag,
+    return ([search_cohort_rag] if scoped_episode_id is None else []) + [
         get_episode_evidence,
         ask_episode_evidence,
         get_episode_graph_context,
@@ -228,16 +239,24 @@ def build_investigate_episode_tool(
     clients: Any,
     neo4j_database: str,
     investigate_fn: Any,
+    episode_id: UUID,
 ) -> Any:
-    """Wrap the Episode Investigator as a single callable tool for a future Main Orchestrator."""
+    """Wrap the Episode Investigator as a single callable tool for the Main Orchestrator."""
     from langchain_core.tools import tool
 
     @tool
-    async def investigate_episode(episode_id: str, question: str) -> str:
-        """Investigate an episode and return guarded findings with inline [source_id] citations."""
+    async def investigate_episode(question: str) -> str:
+        """Delegate a multi-source question. Include the clinical question, relevant constraints,
+        date range and the specific evidence or uncertainty to investigate."""
+        if not question.strip() or len(question) > 4000:
+            return '{"status":"unavailable","reason":"invalid_investigation_question"}'
         result = await investigate_fn(
-            sessions, clients, neo4j_database, UUID(episode_id), question
+            sessions, clients, neo4j_database, episode_id, question, scoped=True
         )
+        if result["guard_status"] != "accepted":
+            return json.dumps(
+                {"guard_status": result["guard_status"], "guard_reasons": result["guard_reasons"]}
+            )
         return json.dumps(result, default=str)
 
     return investigate_episode

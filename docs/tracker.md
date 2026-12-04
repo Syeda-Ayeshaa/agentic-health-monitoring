@@ -169,7 +169,7 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 
 ## Next implementation
 
-Develop the doctor-facing Main Orchestrator as a separate workstream, then run Phase 15 integrated acceptance and Phase 16 clean-machine verification. Phase 9 remains deferred until backend work is complete.
+The separate Main Orchestrator is implemented. Run its live-provider evaluation during Phase 15 integrated acceptance, then proceed to Phase 16 clean-machine verification. Phase 9 remains deferred until backend work is complete.
 
 ## Carryover work outside Phase 8
 
@@ -253,7 +253,9 @@ See the [Phase 14 report](phase_reports/phase-14.md) for the endpoint contract a
 
 ### Separate workstream - Main Orchestrator
 
-Build the doctor-facing assistant with PostgreSQL session memory and episode-scoped investigation and evidence tools. Verify citations and memory isolation across restarts. Appointment and lab integrations depend on a real provider contract or sandbox.
+`POST /api/v1/assistant/query` accepts an episode ID, clinician reference, question, and optional session ID. Reuse the returned session ID for follow-ups. The agent uses episode-scoped read tools for simple lookups and passes a self-contained question to the Investigator for multi-source analysis. It checks returned citation IDs against tool evidence and records in the episode.
+
+Integration tests exercised FastAPI, scripted model tool calls, rejected citations, and conversation memory across reopened PostgreSQL checkpointer connections. The clinician reference is a local demo field. Live Gemini evaluation for the new prompt remains part of Phase 15. Appointment and lab integrations depend on a real provider contract or sandbox.
 
 ## Phase 15 — Integrated episode acceptance and operational readiness
 

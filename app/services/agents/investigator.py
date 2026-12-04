@@ -128,10 +128,13 @@ async def _run_agent_json(
     system_prompt: str,
     user_prompt: str,
     schema: type[BaseModel],
+    scoped_episode_id: UUID | None = None,
 ) -> tuple[BaseModel, str]:
     from app.services.agents.factory import create_project_agent
 
-    tools = build_investigator_tools(sessions, clients, neo4j_database)
+    tools = build_investigator_tools(
+        sessions, clients, neo4j_database, scoped_episode_id=scoped_episode_id
+    )
     agent = create_project_agent(clients, tools=tools, system_prompt=system_prompt)
     schema_hint = json.dumps(schema.model_json_schema(), ensure_ascii=True)
     response = await agent.ainvoke(
@@ -142,7 +145,8 @@ async def _run_agent_json(
                     "content": f"{user_prompt}\n\nReturn ONLY valid JSON matching: {schema_hint}",
                 }
             ]
-        }
+        },
+        {"recursion_limit": 12} if scoped_episode_id else None,
     )
     last_msg = response["messages"][-1]
     content = getattr(last_msg, "content", last_msg)
@@ -163,6 +167,7 @@ async def investigate_episode(
     question: str,
     *,
     case_id: UUID | None = None,
+    scoped: bool = False,
     runner_override: Callable[[str], Awaitable[Any]] | None = None,
 ) -> dict[str, Any]:
     """Investigate an episode with split tools and return guarded inline-cited output."""
@@ -203,6 +208,7 @@ async def investigate_episode(
                 INVESTIGATOR_PROMPT,
                 user_prompt,
                 InvestigationResult,
+                scoped_episode_id=episode_id if scoped else None,
             )
             parsed = InvestigationResult.model_validate(parsed_model)
     except (ValidationError, ValueError, Exception) as exc:
