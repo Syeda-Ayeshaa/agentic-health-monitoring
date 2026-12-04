@@ -164,3 +164,46 @@ class ReminderAcknowledgmentResponse(BaseModel):
     acknowledgment: Literal["reported_taken", "reported_missed", "unsure"]
     patient_report_id: UUID
     acknowledged_at: datetime
+
+
+class CaseInvestigationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    case_id: UUID
+    episode_id: UUID
+    role: Literal["investigator", "reply_interpreter"]
+    prompt_version: str
+    model_name: str
+    evidence_ids: list[str]
+    output: dict
+    guard_status: Literal["accepted", "abstained", "rejected"]
+    created_at: datetime
+
+
+class CaseEvidenceResponse(BaseModel):
+    case_id: UUID
+    episode_id: UUID
+    evidence_ids: list[str]
+    as_of: str
+    known_by: str
+    truncated: bool
+    source_count: int
+    forecast_count: int
+
+
+class CaseQuestionsResponse(BaseModel):
+    case_id: UUID
+    case_question: str
+    proposed_questions: list[str]
+
+
+class CaseReviewSummaryResponse(BaseModel):
+    case_id: UUID
+    episode_id: UUID
+    status: str
+    observations: list[dict]
+    forecasts: list[dict]
+    patient_words: list[dict]
+    investigations: list[dict]
+    decisions: list[dict]

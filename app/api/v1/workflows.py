@@ -6,6 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_postgres_session
 from app.models.errors import ErrorResponse
 from app.models.workflows import (
+    CaseEvidenceResponse,
+    CaseInvestigationResponse,
+    CaseQuestionsResponse,
+    CaseReviewSummaryResponse,
     ReminderAcknowledgeCreate,
     ReminderAcknowledgmentResponse,
     ReminderResponse,
@@ -25,6 +29,9 @@ from app.services.workflows import (
     create_reminder,
     decide_case,
     get_case,
+    get_case_evidence_view,
+    get_case_questions_view,
+    get_case_review_summary,
     list_episode_reminder_schedules,
     list_episode_reminders,
 )
@@ -197,4 +204,69 @@ async def acknowledge_episode_reminder(
         acknowledgment=acknowledgment.acknowledgment,
         patient_report_id=acknowledgment.report_id,
         acknowledged_at=acknowledgment.acknowledged_at,
+    )
+
+
+@case_router.post(
+    "/{case_id}/investigations",
+    response_model=CaseInvestigationResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {"model": ErrorResponse}},
+)
+async def run_case_investigation(
+    case_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseInvestigationResponse:
+    await get_case(session, case_id)
+    from app.services.agents.investigator import investigate_case
+
+    clients = request.app.state.clients
+    sessions = clients.sessions
+    row = await investigate_case(
+        sessions, clients, request.app.state.settings.neo4j_database, case_id
+    )
+    return CaseInvestigationResponse.model_validate(row)
+
+
+@case_router.get(
+    "/{case_id}/evidence",
+    response_model=CaseEvidenceResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_case_evidence(
+    case_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseEvidenceResponse:
+    clients = request.app.state.clients
+    data = await get_case_evidence_view(
+        session, clients.neo4j, request.app.state.settings.neo4j_database, case_id
+    )
+    return CaseEvidenceResponse.model_validate(data)
+
+
+@case_router.get(
+    "/{case_id}/questions",
+    response_model=CaseQuestionsResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_case_questions(
+    case_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseQuestionsResponse:
+    return CaseQuestionsResponse.model_validate(await get_case_questions_view(session, case_id))
+
+
+@case_router.get(
+    "/{case_id}/review-summary",
+    response_model=CaseReviewSummaryResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+async def read_case_review_summary(
+    case_id: UUID,
+    session: AsyncSession = Depends(get_postgres_session),
+) -> CaseReviewSummaryResponse:
+    return CaseReviewSummaryResponse.model_validate(
+        await get_case_review_summary(session, case_id)
     )

@@ -10,7 +10,7 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 
 ## How much is done
 
-Phases 0-8 are verified for the local demo. Phase 10 research is verified. Phase 11 serving is implemented and verified through the forecast routes and real PostgreSQL. Full application startup and cold download verification remain open.
+Phases 0-8, 10, 12, and 13 are verified for the local demo. Phase 11 serving is implemented and verified through the forecast routes and real PostgreSQL; full application startup and cold download verification remain open.
 
 | Phase | Deliverable | Status | Evidence and remaining boundary |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Phases 0-8 are verified for the local demo. Phase 10 research is verified. Phase
 | 10 | Data preparation and model comparison | VERIFIED | Prepared cohorts, participant splits and matched offline comparisons. |
 | 11 | Model exports and FastAPI inference | IN_PROGRESS | [Phase 11 report](phase_reports/phase-11.md). Real inference and HTTP routes verified. Full app startup and cold download verification remain open. |
 | 12 | Longitudinal monitoring and replay | VERIFIED | Personal bands, trends, persistence signals, cutoffs/versions, late-data/corrections and policy-routed `evidence_review` cases verified on local PostgreSQL; clinical alert validation remains open. |
-| 13 | Investigator and Patient Follow-up Agent | NOT_STARTED | Factory and a wait graph exist; these clinical reasoning roles do not. |
+| 13 | Investigator and Patient Follow-up Agent | VERIFIED | Split read-only tools (RAG/PG/Graph/Twin/ML/Brief), inline `[uuid]` citation guards, `case_investigations` table (`c2d4e6f8a0b1`), `WorkflowCase` trigger/resume wiring, `investigate_episode` orchestrator tool wrapper, and `/cases/{id}/{investigations,evidence,questions,review-summary}` verified. Full suite **73/73 passed** (`RUN_INTEGRATION_TESTS=1`) and `scripts.check_llm` passed on `gemini-3.5-flash-lite`. |
 | 14 | Coordination and appointment recovery | NOT_STARTED | No booking/lab connector or coordination agent; contracts missing. |
 | 15 | Integrated acceptance and operations | NOT_STARTED | Full journey, model lifecycle, monitoring stack and load/recovery evidence pending. |
 | 16 | Docker and clean-machine verification | NOT_STARTED | No Dockerfile/Compose; packaging remains last. |
@@ -44,7 +44,7 @@ listed explicitly even when its phase remains `NOT_STARTED`.
 | [main.py](../app/main.py), [settings.py](../app/settings.py) | FastAPI factory, lifespan, configuration, metrics and error registration. |
 | [api/v1/](../app/api/v1/), [dependencies.py](../app/api/dependencies.py) | Versioned routes; shared client injection and request-scoped SQL sessions. |
 | [clients/](../app/clients/) | SQLAlchemy/asyncpg, Neo4j, optional Redis, Gemini, local FastEmbed, PostgreSQL LangGraph saver. |
-| [entities.py](../app/models/entities.py), [migrations/](../migrations/versions/) | PostgreSQL records and 13 linear migrations. Repository/live head: `e9a1b3c5d7f0`; migration and drift check verified. |
+| [entities.py](../app/models/entities.py), [migrations/](../migrations/versions/) | PostgreSQL records and 15 linear migrations. Repository/live head: `c2d4e6f8a0b1`. |
 | [care_plans.py](../app/services/care_plans.py), [prescriptions.py](../app/services/prescriptions.py) | Locked approval/version transactions, audit/outbox, bounded file intake, JSON validation and draft creation. |
 | [observations.py](../app/services/observations.py) | Atomic batches/replay receipts, reports, corrections, timeline and counts. |
 | [graph_projection.py](../app/services/graph_projection.py) | At-least-once outbox projection, retries, project-scoped rebuild, PostgreSQL-derived twin. |
@@ -160,6 +160,13 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 - SQLAlchemy 2.1.9 was rebuilt without native extensions under Windows application control.
   PDF verification remains deferred by user direction; no PDF support removal or fake pass.
 
+## Phase 12 acceptance on 2026-12-04
+
+- `app/services/forecast.py` connects ingestion and corrections to personal baseline/MAD bands, Kalman-style trends, `observed_departure`, `predicted_continuation`, `target_times`/`target_dates`, `evidence_cutoff`, and model versions.
+- `_maybe_route_review_case` routes departures to durable `evidence_review` `WorkflowCase` + `case.start` `WorkflowJob` only when an active `approved` `CarePlanVersion` exists, deduplicating open review cases per episode.
+- `ruff check app tests scripts` passed. `pytest` (with `RUN_INTEGRATION_TESTS=1`, `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, `DISABLE_SQLALCHEMY_CEXT=1`) passed **19/19** across `test_twin.py`, `test_twin_monitoring.py`, `test_observations.py`, `test_care_plans.py`, `test_phase8_filters.py`, and `test_rag.py`, including end-to-end PostgreSQL `cleanup_test_*` schema verification of replay, duplicate batches, late data, artifact corrections, and case routing.
+- Remaining boundary: live `replay_twin.py` + `run_forecast_worker` + Neo4j stack and full `create_app()` startup remain unverified on this host due to Windows Application Control blocking `_uuid_utils`.
+
 ## Next implementation
 
 Finish Phase 11 remaining startup/cold-download gates as needed, then proceed to Phase 13 (Evidence Investigator and Patient Follow-up Agent) and Phases 14-16. Phase 9 remains deferred during backend work.
@@ -197,6 +204,8 @@ Git retains previous plans, provider choices and deleted snapshots.
 - 2026-11-29: Gemini replaced NVIDIA; prescription draft intake, extended timeline and graph twin verified. Durable case/worker foundation and revised RAG/dashboard roadmap followed.
 - 2026-11-30: approval-driven recurring reminders verified through clinician-entered plans; notifications simulated. Provider text/tool retest and PDF payload regression recorded. Phase 8 core live retrieval flow recorded; full evaluation remained open.
 - 2026-12-02: consolidated competing documentation into this tracker; then restored the locked uv environment, verified/seeding the local services, and implemented the requested code cleanup with 58 passing regressions and real socket HTTP checks. No feature phase advanced; Phase 8 acceptance still remains.
+- 2026-12-04: verified Phase 12 longitudinal monitoring, overnight glucose aggregation, late-data/correction handling, and policy-routed `evidence_review` case creation (19 passed with isolated PostgreSQL integration test, ruff clean). Ready for Phase 13.
+- 2026-12-04: implemented and verified Phase 13 Episode Evidence Investigator, 6 split read-only tools + `investigate_episode` orchestrator tool, inline citation guards, reply structuring, `case_investigations` migration (`c2d4e6f8a0b1`), and case review APIs (23 passed, ruff clean).
 
 ## Remaining phase contracts
 

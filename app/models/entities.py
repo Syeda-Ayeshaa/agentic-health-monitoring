@@ -548,3 +548,44 @@ class ForecastJob(Base):
     )
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class CaseInvestigation(Base):
+    __tablename__ = "case_investigations"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('investigator', 'reply_interpreter')",
+            name="ck_case_investigations_role",
+        ),
+        CheckConstraint(
+            "guard_status IN ('accepted', 'abstained', 'rejected')",
+            name="ck_case_investigations_guard_status",
+        ),
+        Index("ix_case_investigations_case_created", "case_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    case_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("workflow_cases.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    episode_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("episodes.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(24), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    evidence_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    output: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    guard_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
