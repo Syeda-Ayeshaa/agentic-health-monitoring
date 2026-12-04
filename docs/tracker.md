@@ -28,7 +28,7 @@ Phases 0-8, 10, 12, and 13 are verified for the local demo. Phase 11 serving is 
 | 11 | Model exports and FastAPI inference | IN_PROGRESS | [Phase 11 report](phase_reports/phase-11.md). Real inference and HTTP routes verified. Full app startup and cold download verification remain open. |
 | 12 | Longitudinal monitoring and replay | VERIFIED | Personal bands, trends, persistence signals, cutoffs/versions, late-data/corrections and policy-routed `evidence_review` cases verified on local PostgreSQL; clinical alert validation remains open. |
 | 13 | Investigator and Patient Follow-up Agent | VERIFIED | Split read-only tools (RAG/PG/Graph/Twin/ML/Brief), inline `[uuid]` citation guards, `case_investigations` table (`c2d4e6f8a0b1`), `WorkflowCase` trigger/resume wiring, `investigate_episode` orchestrator tool wrapper, and `/cases/{id}/{investigations,evidence,questions,review-summary}` verified. Full suite **73/73 passed** (`RUN_INTEGRATION_TESTS=1`) and `scripts.check_llm` passed on `gemini-3.5-flash-lite`. |
-| 14 | Coordination and appointment recovery | NOT_STARTED | No booking/lab connector or coordination agent; contracts missing. |
+| 14 | Episode closure, review completion & Main Orchestrator | NOT_STARTED | Rescoped by user direction: episode close/review-completion + Main Orchestrator with PG memory; mock slot-booking/webhooks deferred until a real provider sandbox is supplied. |
 | 15 | Integrated acceptance and operations | NOT_STARTED | Full journey, model lifecycle, monitoring stack and load/recovery evidence pending. |
 | 16 | Docker and clean-machine verification | NOT_STARTED | No Dockerfile/Compose; packaging remains last. |
 
@@ -169,7 +169,7 @@ scanned and corrupt PDFs. This is local verification, not a clean-machine or rel
 
 ## Next implementation
 
-Finish Phase 11 remaining startup/cold-download gates as needed, then proceed to Phase 13 (Evidence Investigator and Patient Follow-up Agent) and Phases 14-16. Phase 9 remains deferred during backend work.
+Proceed to Phase 14 (Episode closure, review completion, and Main Orchestrator), followed by Phase 15 (Integrated acceptance & observability) and Phase 16 (Docker & clean-machine verification). Phase 9 remains deferred until backend work is complete.
 
 ## Carryover work outside Phase 8
 
@@ -248,23 +248,26 @@ The redefined scope uses overnight glucose profiles. Short-horizon CGM and weekl
 
 **Exit:** clinician summary distinguishes observations, patient words, and interpretations; unsupported claims cannot activate actions; urgent-symptom handling follows the configured clinician policy. No medical thresholds are invented by the agents.
 
-## Phase 14 — Care coordination and appointment recovery
+## Phase 14 — Episode closure, review completion & Main Orchestrator
 
-**Implement:** the third role uses approved actions, prerequisite status, patient availability/timezone, and appointment adapter results. Add offer expiry, slot holds where supported, acceptance versioning, cancellation and reschedule policy, and reconciliation. Use transactional local reservations plus provider idempotency/status checks; handle races with the external booking system. Track offer, booked, attended, and reviewed independently. Lab delay blocks booking only when the approved plan makes it a prerequisite.
+**Implement (rescoped):**
+- Add explicit episode closure (`POST /api/v1/episodes/{episode_id}/close`, transitioning `open` → `closed` with `closed_at`, outcome/audit, and rejecting closed-episode writes) and `POST /api/v1/cases/{case_id}/review-completion`.
+- Add the **Main Orchestrator Agent** (`app/services/agents/orchestrator.py`) with `AsyncPostgresSaver` session/episode memory (`thread_id`) routing clinician queries through `investigate_episode` (Phase 13) and the read-only RAG/twin/evidence tools, exposed via `POST /api/v1/assistant/query`.
+- **Deferred:** Slot offers, holds, and lab/appointment webhook simulators are deferred until a real external provider sandbox/contract is supplied.
 
-**Planned APIs:** `POST /cases/{id}/follow-up-actions`; `POST /cases/{id}/slot-offers`; `POST /slot-offers/{id}/accept`; `POST /integrations/labs/events`; `POST /integrations/appointments/events`; `POST /cases/{id}/review-completion`.
+**Planned APIs:** `POST /api/v1/episodes/{episode_id}/close`; `POST /api/v1/cases/{case_id}/review-completion`; `POST /api/v1/assistant/query`.
 
-**Actual gate:** a lab delay changes feasible options, the old booking survives while an offer is pending, acceptance confirms a replacement, and booked/attended/reviewed remain separate. Test two users accepting the last slot, expired offers, provider success followed by timeout, reordered webhooks, cancellation, missed visits, duplicated callbacks, and clinician rescission during acceptance. Verify webhook authentication and replay protection. A real provider sandbox must pass before its connector is called integrated.
+**Actual gate:** closing an episode blocks subsequent observation/report writes (`409`), review-completion transitions the case cleanly, and the Main Orchestrator persists multi-turn memory in PostgreSQL across restarts while keeping all citations guard-verified.
 
-**Exit:** no double booking in acceptance fixtures, no premature cancellation, explicit blocked/unknown states, and completed follow-through evidence. If the provider lacks atomic reschedule/holds, document and test the compensation policy; the LLM cannot choose it ad hoc.
+**Exit:** explicit episode-close/review-completion lifecycle works end-to-end and clinicians have a single guarded orchestrator entry point backed by persisted memory.
 
 ## Phase 15 — Integrated episode acceptance and operational readiness
 
-**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model registry/promotion and rollback controls, observed forecast outcomes once horizons mature, drift/coverage reporting, policy-based review routing, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 16.
+**Implement:** attach approved model versions and evidence cutoffs to the twin and case summaries. Add model rollback/unavailable handling, observed forecast outcomes once horizons mature, drift/coverage reporting, and end-to-end correlation. Expand sanitized structured diagnostics, operational metrics, audit retention/access, dashboards and alert rules. Configure native/local Prometheus, Grafana, Loki and Alloy here if available; final container packaging is Phase 16.
 
 **Planned APIs:** extend `GET /episodes/{id}/twin` and review summaries with forecast source/version/status; authorized model-registry and operations endpoints only. Do not expose research training to patient-facing callers.
 
-**Actual gate:** execute the entire fictional Meera scenario from uploaded prescription through clinician approval, observations, actual-start correction, available forecasts, sourced review, lab delay, accepted replacement, attendance and clinician review. Repeat with late data, absent forecasts, model rollback, DB/graph/provider outage, worker crash, consent withdrawal, and stale approval. Confirm before/after chronology updates without rewriting old assessments.
+**Actual gate:** execute the entire fictional Meera scenario from uploaded prescription through clinician approval, observations, actual-start correction, available forecasts/monitoring, `evidence_review` case, investigation, patient reply, clinician decision, review-completion, and episode close. Repeat with late data, absent forecasts, model rollback, DB/graph/provider outage, worker crash, and stale approval. Confirm before/after chronology updates without rewriting old assessments.
 
 **Observability gate:** cause known errors/queue delays, see metric changes in Prometheus/Grafana, find a sanitized log in Loki through Alloy, and test an operational alert to a local/test receiver. Verify no patient text or identifiers in telemetry labels/logs; log failure must not block clinical record transactions. Load-test a declared hardware/data/concurrency profile and record latency, error rate and backlog recovery. Do not invent scale claims.
 
