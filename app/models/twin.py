@@ -46,3 +46,34 @@ class EpisodeTwinResponse(BaseModel):
     correction_count: int
     evidence: list[TwinEvidence]
     warnings: list[str]
+    forecast_assessments: list["ForecastAssessment"] = []
+    forecast_pending: list[str] = []
+
+
+class ForecastOutput(BaseModel):
+    status: Literal["ready", "unavailable"]
+    model: str | None = None
+    version: str | None = None
+    values: list[float] | None = None
+    reason: str | None = None
+
+
+class ForecastAssessment(BaseModel):
+    id: UUID
+    signal: str
+    status: Literal["ready", "partial", "insufficient_history", "unavailable"]
+    computed_at: datetime
+    evidence_cutoff: datetime | None = None
+    horizon: str
+    unit: str
+    eligible_observations: int
+    observation_ids: list[UUID] = []
+    input_values: list[list[float]] = []
+    forecasts: dict[str, ForecastOutput]
+    reason: str | None = None
+
+
+class TwinSignalHistory(BaseModel):
+    observations: list[TwinEvidence]
+    assessments: list[ForecastAssessment]
+    pending: bool

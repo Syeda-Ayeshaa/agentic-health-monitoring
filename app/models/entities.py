@@ -117,7 +117,9 @@ class Observation(Base):
             "patient_id", "source", "source_event_id", name="uq_observations_source_event"
         ),
         CheckConstraint(
-            "observation_type IN ('glucose', 'insulin_delivery', 'meal')",
+            "observation_type IN ('glucose', 'insulin_delivery', 'meal', "
+            "'heart_rate_summary', 'sleep_summary', 'steps', "
+            "'glucose_hourly', 'breathing_rate', 'spo2')",
             name="ck_observations_type",
         ),
         CheckConstraint("value > 0", name="ck_observations_value_positive"),
@@ -522,3 +524,27 @@ class ReminderAcknowledgment(Base):
     acknowledged_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ForecastJob(Base):
+    __tablename__ = "forecast_jobs"
+    __table_args__ = (
+        Index(
+            "ix_forecast_jobs_due",
+            "available_at",
+            "created_at",
+            postgresql_where=text("result IS NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    episode_id: Mapped[UUID] = mapped_column(
+        ForeignKey("episodes.id", ondelete="RESTRICT"), index=True
+    )
+    signal: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))

@@ -58,4 +58,4 @@ Adapters and full comparison CSV live under data/forecast_benchmark. For TOLIFE 
 
 ## Export bundle
 
-The [executed notebook](../machine-learning/07_final_model_export.ipynb) verified offline loading of 13 routes. The [bundle](../models/forecast/) contains five trained weights, the manifest, loader and evaluation results. Git ignores the local TimesFM checkpoint directory. FastAPI loading and automatic provisioning remain in [Phase 11](tracker.md#phase-11---model-exports-and-fastapi-inference).
+The [executed notebook](../machine-learning/07_final_model_export.ipynb) verified offline loading of 13 routes. The [bundle](../models/forecast/) contains five trained weights, the manifest, loader and evaluation results. Git ignores the local TimesFM checkpoint directory. The independent inference worker and Digital Twin API are documented in the [Phase 11 report](phase_reports/phase-11.md).

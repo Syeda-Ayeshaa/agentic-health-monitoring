@@ -5,7 +5,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ObservationType = Literal["glucose", "insulin_delivery", "meal"]
+ObservationType = Literal[
+    "glucose",
+    "insulin_delivery",
+    "meal",
+    "heart_rate_summary",
+    "sleep_summary",
+    "steps",
+    "glucose_hourly",
+    "breathing_rate",
+    "spo2",
+]
 PatientReportType = Literal["treatment_start", "dose_acknowledgement", "symptom", "barrier", "note"]
 TimePrecision = Literal["exact", "date", "approximate", "unknown"]
 ObservationTimePrecision = Literal["exact", "minute", "approximate", "unknown"]

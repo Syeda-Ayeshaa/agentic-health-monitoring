@@ -16,6 +16,7 @@ from app.models.entities import (
 )
 from app.models.observations import ObservationBatch, PatientReportCreate
 from app.models.observations import ObservationCorrection as CorrectionInput
+from app.services.forecast import queue_forecasts
 
 
 def _same_payload(existing: Observation, item) -> bool:
@@ -45,6 +46,7 @@ async def ingest_observation_batch(
     created_count = 0
     duplicate_count = 0
     seen: dict[str, object] = {}
+    signals = set()
     async with session.begin():
         episode = await session.scalar(select(Episode).where(Episode.id == episode_id))
         if episode is None:
@@ -108,6 +110,7 @@ async def ingest_observation_batch(
             session.add(observation)
             created.append(observation)
             created_count += 1
+            signals.add(observation.observation_type)
         job_id = uuid4()
         session.add(
             IngestionJob(
@@ -131,6 +134,7 @@ async def ingest_observation_batch(
             )
         )
         if created_count:
+            queue_forecasts(session, episode_id, signals)
             session.add(
                 GraphOutboxEvent(
                     aggregate_type="episode",
@@ -418,6 +422,7 @@ async def correct_observation(
             request_id=request_id,
         )
         session.add(history)
+        queue_forecasts(session, row.episode_id, {row.observation_type})
         await session.flush()
         session.add(
             AuditEvent(

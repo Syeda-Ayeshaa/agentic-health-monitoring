@@ -10,7 +10,7 @@ test counts do not override this tracker. Git history replaces duplicate memory 
 
 ## How much is done
 
-Phases 0-8 are verified for the local demo. Phase 10 research is verified. Phase 11 offline exports are verified and API serving remains open.
+Phases 0-8 are verified for the local demo. Phase 10 research is verified. Phase 11 serving is implemented and verified through the forecast routes and real PostgreSQL. Full application startup and cold download verification remain open.
 
 | Phase | Deliverable | Status | Evidence and remaining boundary |
 |---|---|---|---|
@@ -25,7 +25,7 @@ Phases 0-8 are verified for the local demo. Phase 10 research is verified. Phase
 | 8 | Hybrid discovery, evidence packs, Q&A | VERIFIED | [Report](phase_reports/phase-08.md). Typed filters, decisions/metadata, four-query fictional relevance check, image HTTP flow and local recovery/restart checks pass. Small fixture only; no clinical or scale claim. |
 | 9 | Clinician search/dashboard | NOT_STARTED | Deferred by user direction until backend data/ML work. No frontend source in this repository. |
 | 10 | Data preparation and model comparison | VERIFIED | Prepared cohorts, participant splits and matched offline comparisons. |
-| 11 | Model exports and FastAPI inference | IN_PROGRESS | Offline training, export and reload passed. API loading, downloading and inference remain. |
+| 11 | Model exports and FastAPI inference | IN_PROGRESS | [Phase 11 report](phase_reports/phase-11.md). Real inference and HTTP routes verified. Full app startup and cold download verification remain open. |
 | 12 | Longitudinal monitoring and replay | NOT_STARTED | Connect personal reference bands and forecasts to the episode twin. |
 | 13 | Investigator and Patient Follow-up Agent | NOT_STARTED | Factory and a wait graph exist; these clinical reasoning roles do not. |
 | 14 | Coordination and appointment recovery | NOT_STARTED | No booking/lab connector or coordination agent; contracts missing. |
@@ -219,9 +219,7 @@ Completed exploration, preparation and participant-independent model comparison.
 
 ## Phase 11 - Model exports and FastAPI inference
 
-1. Load the versioned manifest and local weights. Download frozen TimesFM from a pinned upstream revision when absent, cache it and surface provisioning failures.
-2. Add patient-scoped inference routes. Validate units, timestamps and lookback eligibility. Return model version, evidence cutoff, horizon and unavailable reasons.
-3. Verify clean checkout provisioning, cached startup, patient isolation and parity with notebook predictions.
+The independent worker, durable jobs and Digital Twin endpoints are implemented. A socket HTTP replay on real PostgreSQL verified all six signals, duplicate ingestion, episode isolation and parity for 12 outputs. The local Windows app-control policy blocked a native dependency in full app startup. A focused ASGI server exercised the real routers with the PostgreSQL dependency and graph integration disabled. The pinned TimesFM download path is implemented and the cached checkpoint was exercised. A fresh checkpoint download remains to be verified. See [setup and verification](phase_reports/phase-11.md).
 
 ## Phase 12 - Longitudinal monitoring and replay
 
