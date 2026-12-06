@@ -194,16 +194,31 @@ Human Rhythms and Loop use deterministic participant hash splits with expected p
 - **State-space Transformer** is a custom hybrid. It learns a stable diagonal recurrence, combines recurrent states and raw observations in a 16-dimensional representation with learned positions, and applies a two-head Transformer encoder with a residual output. The respiratory point forecast and glucose persistence use it.
 - **TimesFM 2.5 (200M)** is a pretrained time-series foundation model. The zero-shot benchmark evaluates the frozen checkpoint. The later LoRA experiment freezes the backbone and adapts the point projection with rank eight using up to 8,192 training windows per task/fold and one pass. The adaptation helped some point estimates but did not replace the validation-selected routes. The export uses frozen TimesFM for sleep and SpO₂ persistence, with distinct models for their point forecasts.
 
-| Runtime signal and dataset | Prediction target | Point forecast | Persistence | Export test MAE / persistence F1 |
-|---|---|---|---|---|
-| `heart_rate_summary` · Human Rhythms | Next day’s recorded resting HR summary | Latest reading | Latest reading | 1.19 bpm / 0.936 |
-| `sleep_summary` · Human Rhythms | Next day’s main sleep minutes | TCN | Frozen TimesFM | 67.25 min / 0.685 |
-| `steps` · Human Rhythms | Next day’s steps | TCN | Latest reading | 3,837.75 steps / 0.808 |
-| `glucose_hourly` · Loop | Six hourly values over the next overnight profile | Joint TCN | State-space Transformer | 1.87 mmol/L / 0.727 |
-| `breathing_rate` · TOLIFE `rf_mean` | Next day’s breathing-rate summary | State-space Transformer | Latest reading | 0.98 breaths/min / 0.944 |
-| `spo2` · TOLIFE `PEI` | Next observed session | Kalman local level | Frozen TimesFM | 1.18 percentage points / 0.766 |
+| Runtime signal and dataset | Point forecast output | Persistence output |
+|---|---|---|
+| `heart_rate_summary` · Human Rhythms | Latest reading as the next-day reference | Latest reading |
+| `sleep_summary` · Human Rhythms | TCN predicts next-day main sleep minutes | Frozen TimesFM estimates the next value used to assess persistence outside the personal band |
+| `steps` · Human Rhythms | TCN predicts next-day steps | Latest reading |
+| `glucose_hourly` · Loop | Joint TCN predicts six hourly values for the next overnight profile | State-space Transformer estimates values used to assess persistence |
+| `breathing_rate` · TOLIFE `rf_mean` | State-space Transformer predicts the next-day breathing-rate summary | Latest reading |
+| `spo2` · TOLIFE `PEI` | Kalman local level predicts the next eligible session | Frozen TimesFM estimates the next value used to assess persistence outside the personal band |
 
-The numbers are from the exported bundle’s recorded test metrics. The respiratory and SpO₂ export rows are from its selected export evaluation and should not be confused with the pooled research fold results. An additional `BarKA_steps/forecast` route in the bundle uses Kalman and achieved 1,960.90 steps MAE on external evaluation. It is not a separate API signal. No accuracy figure here measures diagnosis, safety, or treatment efficacy. Use the [data audit](docs/data_exploration.md), [matched comparison](docs/matched_model_results.md), [fine-tuning report](docs/final_model_selection.md), and [export metrics](models/forecast/test_metrics.csv) for sample sizes and comparable scores.
+The worker serves both a **point forecast** and a **persistence estimate** for each signal. They use the same seven eligible observations but answer different questions. The point forecast predicts the target value at the signal’s horizon. The persistence model supplies a value that the monitoring logic checks against the person’s band and prior departures. For sleep, TCN predicts tomorrow’s duration while TimesFM supplies the value for that persistence check. TimesFM therefore is used by the current API, but only for sleep and SpO₂ persistence. It is not the selected point-forecast model for any current API signal. “Latest reading” and Kalman are runtime model routes too, so not every route is a trained neural network.
+
+#### Held-out results for the exported models
+
+| Signal | People / windows | Point MAE | Point RMSE | Persistence accuracy | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Resting heart rate | 13 / 2,270 | 1.19 bpm | 1.47 bpm | 92.8% | 88.0% | 100.0% | 0.936 |
+| Sleep | 13 / 2,023 | 67.25 min | 88.52 min | 94.3% | 54.5% | 92.0% | 0.685 |
+| Steps | 15 / 2,752 | 3,837.75 steps | 4,992.44 steps | 91.4% | 67.8% | 100.0% | 0.808 |
+| Overnight glucose | 104 / 23,947 | 1.87 mmol/L | 2.55 mmol/L | 93.5% | 64.8% | 82.8% | 0.727 |
+| Breathing rate | 7 / 73 | 0.98 breaths/min | 1.34 breaths/min | 97.3% | 89.5% | 100.0% | 0.944 |
+| SpO₂ | 11 / 441 | 1.18 pp | 1.34 pp | 91.8% | 62.1% | 100.0% | 0.766 |
+
+MAE gives each participant equal weight. RMSE pools errors across predictions and gives larger errors more weight. `pp` means percentage points. Accuracy, precision, recall, and F1 score whether a third reading continues two departures on the same side of a personal band. Accuracy includes negative examples. For example, sleep reached 94.3% accuracy while only 54.5% of predicted continuations actually occurred. The breathing-rate row represents just seven people. These are research metrics on measured signals.
+
+The respiratory and SpO₂ rows reflect the export evaluation. The matched comparison reports pooled research folds separately. The BarKA rehabilitation comparison recorded 1,960.90 steps MAE for Kalman and 1,982.08 for TCN across 44 people and 1,945 windows. The bundle includes the BarKA Kalman route for external evaluation. See the [export metrics](models/forecast/test_metrics.csv), [matched comparison](docs/matched_model_results.md), and [fine-tuning report](docs/final_model_selection.md).
 
 ### Model serving and replay
 
